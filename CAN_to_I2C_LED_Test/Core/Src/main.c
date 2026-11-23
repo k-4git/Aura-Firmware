@@ -21,7 +21,7 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-
+#include <stdio.h>
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -48,7 +48,15 @@ I2C_HandleTypeDef hi2c2;
 UART_HandleTypeDef huart1;
 
 /* USER CODE BEGIN PV */
+#define RX_QUEUE_LEN 16
+typedef struct { uint32_t id; uint8_t dlc; uint8_t data[8]; } CanMsg;
+static volatile CanMsg rxQueue[RX_QUEUE_LEN];
+static volatile uint8_t qHead = 0, qTail = 0;
 
+#define ST_OK            0
+#define ST_I2C_FAIL      1
+#define ST_READBACK_FAIL 2
+#define ST_MISMATCH      3
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -59,12 +67,16 @@ static void MX_I2C1_Init(void);
 static void MX_I2C2_Init(void);
 static void MX_USART1_UART_Init(void);
 /* USER CODE BEGIN PFP */
-
+static void send_status(uint8_t status, uint8_t cmd, uint8_t readback, uint8_t seq);
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
-
+int _write(int file, char *ptr, int len)
+{
+  HAL_UART_Transmit(&huart1, (uint8_t *)ptr, len, HAL_MAX_DELAY);
+  return len;
+}
 /* USER CODE END 0 */
 
 /**
@@ -101,7 +113,22 @@ int main(void)
   MX_I2C2_Init();
   MX_USART1_UART_Init();
   /* USER CODE BEGIN 2 */
+  setvbuf(stdout, NULL, _IONBF, 0);
+  printf("\r\nBoot OK, SYSCLK = %lu Hz\r\n", HAL_RCC_GetSysClockFreq());
 
+  CAN_FilterTypeDef f = {0};
+  f.FilterBank = 0;
+  f.FilterMode = CAN_FILTERMODE_IDMASK;
+  f.FilterScale = CAN_FILTERSCALE_32BIT;
+  f.FilterMaskIdHigh = 0; f.FilterMaskIdLow = 0;   // accept everything for now
+  f.FilterFIFOAssignment = CAN_RX_FIFO0;
+  f.FilterActivation = ENABLE;
+  if (HAL_CAN_ConfigFilter(&hcan, &f) != HAL_OK) Error_Handler();
+
+  HAL_GPIO_WritePin(STBY_CAN_GPIO_Port, STBY_CAN_Pin, GPIO_PIN_RESET); // transceiver normal mode
+  if (HAL_CAN_Start(&hcan) != HAL_OK) Error_Handler();
+  if (HAL_CAN_ActivateNotification(&hcan, CAN_IT_RX_FIFO0_MSG_PENDING) != HAL_OK) Error_Handler();
+  printf("CAN started, 500 kbit/s\r\n");
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -109,8 +136,43 @@ int main(void)
   while (1)
   {
     /* USER CODE END WHILE */
-
+    
     /* USER CODE BEGIN 3 */
+    while (qTail != qHead) {
+      CanMsg m;
+      m.id  = rxQueue[qTail].id;
+      m.dlc = rxQueue[qTail].dlc;
+      for (uint8_t i = 0; i < 8; i++) m.data[i] = rxQueue[qTail].data[i];
+      qTail = (qTail + 1) % RX_QUEUE_LEN;
+
+      printf("RX id=0x%03lX dlc=%u data=", m.id, m.dlc);
+      for (uint8_t i = 0; i < m.dlc; i++) printf("%02X ", m.data[i]);
+
+      if (m.id == 0x100 && m.dlc >= 1) {
+        HAL_GPIO_WritePin(LED3_GPIO_Port, LED3_Pin, m.data[0] ? GPIO_PIN_SET : GPIO_PIN_RESET);
+        printf("-> LED3 %s", m.data[0] ? "ON" : "OFF");
+      } else if (m.id == 0x300 && m.dlc >= 2) {
+        uint8_t addr = m.data[0];
+        uint8_t val  = m.data[1] ? 1 : 0;
+        uint8_t seq  = (m.dlc >= 3) ? m.data[2] : 0;
+        uint8_t readback = 0xFF;
+        uint8_t status;
+
+        if (HAL_I2C_Master_Transmit(&hi2c1, addr << 1, &val, 1, 100) != HAL_OK) {
+          status = ST_I2C_FAIL;
+        } else if (HAL_I2C_Master_Receive(&hi2c1, addr << 1, &readback, 1, 100) != HAL_OK) {
+          status = ST_READBACK_FAIL;
+        } else {
+          status = (readback == val) ? ST_OK : ST_MISMATCH;
+        }
+        printf("-> I2C addr=0x%02X val=%u readback=%u status=%u seq=%u",
+               addr, val, readback, status, seq);
+        send_status(status, val, readback, seq);
+      } else {
+        printf("-> ignored");
+      }
+      printf("\r\n");
+    }
   }
   /* USER CODE END 3 */
 }
@@ -325,7 +387,41 @@ static void MX_GPIO_Init(void)
 }
 
 /* USER CODE BEGIN 4 */
+void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *h)
+{
+  CAN_RxHeaderTypeDef hdr;
+  uint8_t d[8];
+  while (HAL_CAN_GetRxFifoFillLevel(h, CAN_RX_FIFO0) > 0) {
+    if (HAL_CAN_GetRxMessage(h, CAN_RX_FIFO0, &hdr, d) != HAL_OK) break;
+    uint8_t next = (qHead + 1) % RX_QUEUE_LEN;
+    if (next == qTail) continue;                    // queue full, drop
+    rxQueue[qHead].id  = (hdr.IDE == CAN_ID_STD) ? hdr.StdId : hdr.ExtId;
+    rxQueue[qHead].dlc = hdr.DLC;
+    for (uint8_t i = 0; i < 8; i++) rxQueue[qHead].data[i] = d[i];
+    qHead = next;
+  }
+}
 
+static void send_status(uint8_t status, uint8_t cmd, uint8_t readback, uint8_t seq)
+{
+  CAN_TxHeaderTypeDef tx = {0};
+  tx.StdId = 0x400;
+  tx.IDE = CAN_ID_STD;
+  tx.RTR = CAN_RTR_DATA;
+  tx.DLC = 4;
+  tx.TransmitGlobalTime = DISABLE;
+
+  uint8_t d[4] = { status, cmd, readback, seq };
+  uint32_t mailbox;
+
+  if (HAL_CAN_GetTxMailboxesFreeLevel(&hcan) == 0) {
+    printf(" [status TX: no free mailbox]");
+    return;
+  }
+  if (HAL_CAN_AddTxMessage(&hcan, &tx, d, &mailbox) != HAL_OK) {
+    printf(" [status TX failed]");
+  }
+}
 /* USER CODE END 4 */
 
 /**
