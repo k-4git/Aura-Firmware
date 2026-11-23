@@ -1,39 +1,33 @@
 #include <SPI.h>
 #include <mcp2515.h>
 
+MCP2515 mcp2515(10);
 struct can_frame txMsg;
-MCP2515 mcp2515(10);  // Chip select device 0
-
 uint8_t ledState = 0;
-
-//uint16_t pwmVal = 150;
-//int16_t stepDir = 15;
-
+uint8_t seq = 0;
+//Send LED commands to PCB over CAN
 void setup() {
-  // put your setup code here, to run once:
   Serial.begin(115200);
-
   mcp2515.reset();
-  mcp2515.setBitrate(CAN_500KBPS, MCP_8MHZ);
-  mcp2515.setNormalMode();
+  if (mcp2515.setBitrate(CAN_500KBPS, MCP_8MHZ) != MCP2515::ERROR_OK) Serial.println("setBitrate FAILED");
+  if (mcp2515.setNormalMode() != MCP2515::ERROR_OK) Serial.println("setNormalMode FAILED");
 
-  txMsg.can_id = 0x100;  //ID test
-  txMsg.can_dlc = 1;     // Send Default of 1 byte data
+  txMsg.can_id = 0x100;
+  txMsg.can_dlc = 2;      // data[0] = LED state, data[1] = sequence counter
 }
 
 void loop() {
-  ledState = !ledState;  // toggle LED
+  ledState = !ledState;
   txMsg.data[0] = ledState;
+  txMsg.data[1] = seq++;
 
   MCP2515::ERROR err = mcp2515.sendMessage(&txMsg);
-  if (err == MCP2515::ERROR_OK) {
-    Serial.print("Sent LED3 = ");
-    Serial.println(ledState);
-
-  } else {
-    Serial.print("Tx ERROR: ");
-    Serial.println(err);
-  }
-  //Should Return Erro 4 when no CAN deivces connected.
+  Serial.print("TX seq=");
+  Serial.print(txMsg.data[1]);
+  Serial.print(" LED3=");
+  Serial.print(ledState);
+  Serial.print(err == MCP2515::ERROR_OK ? " OK" : " ERROR ");
+  if (err != MCP2515::ERROR_OK) Serial.print(err);
+  Serial.println();
   delay(1000);
 }
