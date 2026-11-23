@@ -18,6 +18,7 @@
 /* USER CODE END Header */
 /* Includes ------------------------------------------------------------------*/
 #include "main.h"
+#include <stdio.h>
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
@@ -48,7 +49,7 @@ I2C_HandleTypeDef hi2c2;
 UART_HandleTypeDef huart1;
 
 /* USER CODE BEGIN PV */
-
+#define ARDUINO_ADDR (0x42 << 1)   // HAL wants the 7-bit address shifted left
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -64,7 +65,11 @@ static void MX_USART1_UART_Init(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
-
+int _write(int file, char *ptr, int len)
+{
+  HAL_UART_Transmit(&huart1, (uint8_t *)ptr, len, HAL_MAX_DELAY);
+  return len;
+}
 /* USER CODE END 0 */
 
 /**
@@ -101,7 +106,9 @@ int main(void)
   MX_I2C2_Init();
   MX_USART1_UART_Init();
   /* USER CODE BEGIN 2 */
-
+  setvbuf(stdout, NULL, _IONBF, 0);   // unbuffered, so output appears immediately
+  printf("\r\nBoot OK, SYSCLK = %lu Hz", HAL_RCC_GetSysClockFreq());
+  printf("\r\nToggling LED through I2C1");
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -111,8 +118,15 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
+    static uint8_t state = 0;
+    state = !state;
+
+    HAL_StatusTypeDef st = HAL_I2C_Master_Transmit(&hi2c1, ARDUINO_ADDR, &state, 1, 100);
+    printf("I2C write %u -> %s (err 0x%lx)\r\n", state,
+       st == HAL_OK ? "OK" : "FAIL", HAL_I2C_GetError(&hi2c1));
+    HAL_Delay(1000);
   }
-  /* USER CODE END 3 */
+    /* USER CODE END 3 */
 }
 
 /**
