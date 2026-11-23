@@ -118,12 +118,15 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-    static uint8_t state = 0;
-    state = !state;
+    static uint8_t led7 = 0;
+    led7 = !led7;
 
-    HAL_StatusTypeDef st = HAL_I2C_Master_Transmit(&hi2c1, ARDUINO_ADDR, &state, 1, 100);
-    printf("I2C write %u -> %s (err 0x%lx)\r\n", state,
-       st == HAL_OK ? "OK" : "FAIL", HAL_I2C_GetError(&hi2c1));
+    HAL_StatusTypeDef st = HAL_I2C_Master_Transmit(&hi2c1, ARDUINO_ADDR, &led7, 1, 100);
+    printf("Arduino LED D7 -> %s : %s (err 0x%lx)\r\n",
+          led7 ? "ON" : "OFF",
+          st == HAL_OK ? "OK" : "FAIL",
+          HAL_I2C_GetError(&hi2c1));
+
     HAL_Delay(1000);
   }
     /* USER CODE END 3 */
