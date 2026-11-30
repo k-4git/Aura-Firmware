@@ -50,6 +50,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     Core/Src/pca9685.c
     Core/Src/retarget.c
     Core/Src/status_led.c
+    
 )
 
 # Add include paths
