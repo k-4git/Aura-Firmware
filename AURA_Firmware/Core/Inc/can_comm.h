@@ -1,0 +1,27 @@
+/* can_comm.h
+ * CAN layer only: receive frames into a queue, send frames out.
+ * It knows nothing about LEDs or I2C.
+ */
+#ifndef CAN_COMM_H
+#define CAN_COMM_H
+
+#include "main.h"
+#include <stdint.h>
+
+typedef struct {
+    uint32_t id;
+    uint8_t  dlc;
+    uint8_t  data[8];
+} CanMsg;
+
+/* Accept-all filter, start CAN, enable the receive interrupt. */
+void CanComm_Init(void);
+
+/* Take the oldest received frame out of the queue. Returns 1 if one was
+ * returned, 0 if the queue is empty. Call from the main loop only. */
+uint8_t CanComm_Pop(CanMsg *out);
+
+/* Send one standard-ID data frame (len 0..8). */
+HAL_StatusTypeDef CanComm_Send(uint32_t id, const uint8_t *data, uint8_t len);
+
+#endif /* CAN_COMM_H */

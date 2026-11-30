@@ -21,7 +21,11 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-
+#include <stdio.h>
+#include "can_comm.h"
+#include "commands.h"
+#include "retarget.h"
+#include "status_led.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -101,7 +105,11 @@ int main(void)
   MX_I2C2_Init();
   MX_USART1_UART_Init();
   /* USER CODE BEGIN 2 */
-
+  Retarget_Init();
+  printf("\r\nBoot OK, SYSCLK = %lu Hz\r\n", HAL_RCC_GetSysClockFreq());
+  StatusLed_Init();
+  CanComm_Init();
+  Commands_Init();
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -111,6 +119,8 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
+    Commands_Poll();
+    StatusLed_Poll();
   }
   /* USER CODE END 3 */
 }
