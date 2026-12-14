@@ -18,33 +18,33 @@ extern CAN_HandleTypeDef hcan;    /* created by CubeMX in main.c */
 
 /* ---- State, grouped by job ---- */
 
-/* Ring buffer filled by the interrupt (head) and emptied by the main loop (tail). */
+/* CanRxQueue: ring buffer filled by the interrupt (head), emptied by the main loop (tail). */
 typedef struct {
-    CanMsg           msg[RX_QUEUE_LEN];
+    CanFrame           msg[RX_QUEUE_LEN];
     volatile uint8_t head;        /* written by the interrupt */
     volatile uint8_t tail;        /* written by the main loop */
-} RxQueue;
+} CanRxQueue;
 
-/* One entry per hardware transmit mailbox, so we can time out stuck frames. */
+/* CanTxMailboxWatch: one per hardware transmit mailbox, so we can time out stuck frames. */
 typedef struct {
     uint32_t mailbox;             /* CAN_TX_MAILBOXn bit mask */
     uint32_t started_ms;          /* when the frame was queued */
     uint8_t  active;              /* 1 = we are waiting for it to be sent */
-} TxSlot;
+} CanTxMailboxWatch;
 
-/* Remembers the last error counters so we only print when they change. */
+/* CanErrorMonitor: remembers the last error counters so we only print when they change. */
 typedef struct {
     uint32_t last_check_ms;
     uint32_t last_key;
-} DiagState;
+} CanErrorMonitor;
 
-static RxQueue   rx;
-static TxSlot    tx[TX_MAILBOXES] = {
+static CanRxQueue         rx_queue;
+static CanTxMailboxWatch  tx_watch[TX_MAILBOXES] = {
     { CAN_TX_MAILBOX0, 0, 0 },
     { CAN_TX_MAILBOX1, 0, 0 },
     { CAN_TX_MAILBOX2, 0, 0 },
 };
-static DiagState diag;
+static CanErrorMonitor    error_monitor;
 
 /* ------------------------------------------------------------------ */
 /* Start-up                                                           */
@@ -81,23 +81,23 @@ void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *h)
     while (HAL_CAN_GetRxFifoFillLevel(h, CAN_RX_FIFO0) > 0u) {
         if (HAL_CAN_GetRxMessage(h, CAN_RX_FIFO0, &hdr, d) != HAL_OK) break;
 
-        uint8_t next = (uint8_t)((rx.head + 1u) % RX_QUEUE_LEN);
-        if (next == rx.tail) continue;           /* queue full: drop the frame */
+        uint8_t next = (uint8_t)((rx_queue.head + 1u) % RX_QUEUE_LEN);
+        if (next == rx_queue.tail) continue;           /* queue full: drop the frame */
 
-        CanMsg *slot = &rx.msg[rx.head];
+        CanFrame *slot = &rx_queue.msg[rx_queue.head];
         slot->id  = (hdr.IDE == CAN_ID_STD) ? hdr.StdId : hdr.ExtId;
         slot->dlc = (uint8_t)hdr.DLC;
         for (uint8_t i = 0; i < 8u; i++) slot->data[i] = d[i];
-        rx.head = next;
+        rx_queue.head = next;
     }
 }
 
-uint8_t CanComm_Pop(CanMsg *out)
+uint8_t CanComm_Pop(CanFrame *out)
 {
-    if (rx.tail == rx.head) return 0;            /* queue empty */
+    if (rx_queue.tail == rx_queue.head) return 0;            /* queue empty */
 
-    *out    = rx.msg[rx.tail];
-    rx.tail = (uint8_t)((rx.tail + 1u) % RX_QUEUE_LEN);
+    *out    = rx_queue.msg[rx_queue.tail];
+    rx_queue.tail = (uint8_t)((rx_queue.tail + 1u) % RX_QUEUE_LEN);
     StatusLed_Event(STATUS_LED_RX);              /* LED1: a frame was received */
     return 1;
 }
@@ -129,9 +129,9 @@ HAL_StatusTypeDef CanComm_Send(uint32_t id, const uint8_t *data, uint8_t len)
     HAL_StatusTypeDef st = HAL_CAN_AddTxMessage(&hcan, &h, buf, &mailbox);
     if (st == HAL_OK) {
         for (uint8_t i = 0; i < TX_MAILBOXES; i++) {   /* remember it for the watchdog */
-            if (tx[i].mailbox == mailbox) {
-                tx[i].started_ms = HAL_GetTick();
-                tx[i].active     = 1;
+            if (tx_watch[i].mailbox == mailbox) {
+                tx_watch[i].started_ms = HAL_GetTick();
+                tx_watch[i].active     = 1;
             }
         }
         StatusLed_Event(STATUS_LED_TX);                /* LED3: a frame was sent */
@@ -159,8 +159,8 @@ static const char *last_error_text(uint32_t lec)
 /* Once a second: print the error counters if they changed. */
 static void report_errors_if_changed(uint32_t now)
 {
-    if ((now - diag.last_check_ms) < DIAG_PERIOD_MS) return;
-    diag.last_check_ms = now;
+    if ((now - error_monitor.last_check_ms) < DIAG_PERIOD_MS) return;
+    error_monitor.last_check_ms = now;
 
     uint32_t esr  = hcan.Instance->ESR;
     uint32_t tec  = (esr >> 16) & 0xFFu;    /* transmit error counter */
@@ -169,8 +169,8 @@ static void report_errors_if_changed(uint32_t now)
     uint32_t lec  = (esr >> 4) & 7u;        /* last error code        */
 
     uint32_t key = (tec << 16) | (rec << 8) | (boff << 7) | lec;
-    if (key == diag.last_key) return;
-    diag.last_key = key;
+    if (key == error_monitor.last_key) return;
+    error_monitor.last_key = key;
 
     printf("CAN: TEC=%lu REC=%lu %s last error: %s\r\n",
            (unsigned long)tec, (unsigned long)rec,
@@ -183,7 +183,7 @@ static void report_errors_if_changed(uint32_t now)
 static void cancel_unacknowledged(uint32_t now)
 {
     for (uint8_t i = 0; i < TX_MAILBOXES; i++) {
-        TxSlot *s = &tx[i];
+        CanTxMailboxWatch *s = &tx_watch[i];
         if (!s->active) continue;
 
         if (!HAL_CAN_IsTxMessagePending(&hcan, s->mailbox)) {

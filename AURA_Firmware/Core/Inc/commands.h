@@ -5,7 +5,7 @@
 #ifndef COMMANDS_H
 #define COMMANDS_H
 
-/* Set up both PCA9685 boards (I2C1 and I2C2), all LEDs off, duty = default. */
+/* Set up both PCA9685 boards (I2C1 and I2C2), all PWM pins off, duty = default. */
 void Commands_Init(void);
 
 /* Call every pass of the main loop: handles every queued CAN frame. */

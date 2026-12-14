@@ -21,24 +21,24 @@
 #define OSC_HZ          25000000u
 #define I2C_TIMEOUT_MS  50u
 
-/* The 4 register bytes of one channel, in the order the chip wants them. */
+/* Pca9685ChannelRegs: the 4 register bytes of one channel, in the order the chip wants them. */
 typedef struct {
     uint8_t on_l;
     uint8_t on_h;
     uint8_t off_l;
     uint8_t off_h;
-} ChannelRegs;
+} Pca9685ChannelRegs;
 
-static HAL_StatusTypeDef write_reg(const PCA9685 *dev, uint8_t reg, uint8_t val)
+static HAL_StatusTypeDef write_reg(const Pca9685Device *dev, uint8_t reg, uint8_t val)
 {
     return HAL_I2C_Mem_Write(dev->bus, (uint16_t)(dev->addr << 1), reg,
                              I2C_MEMADD_SIZE_8BIT, &val, 1, I2C_TIMEOUT_MS);
 }
 
 /* Turn a 12-bit duty into the channel's register bytes. */
-static ChannelRegs encode_channel(uint16_t duty12)
+static Pca9685ChannelRegs encode_channel(uint16_t duty12)
 {
-    ChannelRegs r = {0, 0, 0, 0};
+    Pca9685ChannelRegs r = {0, 0, 0, 0};
 
     if (duty12 == 0u) {                        /* fully off (the OFF bit wins) */
         r.off_h = FULL_BIT;
@@ -62,7 +62,7 @@ static uint8_t prescale_for(uint16_t pwm_hz)
     return (uint8_t)pre;
 }
 
-HAL_StatusTypeDef PCA9685_Init(const PCA9685 *dev)
+HAL_StatusTypeDef PCA9685_Init(const Pca9685Device *dev)
 {
     HAL_StatusTypeDef st;
 
@@ -86,20 +86,20 @@ HAL_StatusTypeDef PCA9685_Init(const PCA9685 *dev)
     return PCA9685_WriteAll(dev, all_off);
 }
 
-HAL_StatusTypeDef PCA9685_SetChannel(const PCA9685 *dev, uint8_t channel, uint16_t duty12)
+HAL_StatusTypeDef PCA9685_SetChannel(const Pca9685Device *dev, uint8_t channel, uint16_t duty12)
 {
     if (channel >= PCA9685_NUM_CHANNELS) return HAL_ERROR;
 
-    ChannelRegs regs = encode_channel(duty12);
+    Pca9685ChannelRegs regs = encode_channel(duty12);
     return HAL_I2C_Mem_Write(dev->bus, (uint16_t)(dev->addr << 1),
                              (uint16_t)(REG_LED0_ON_L + 4u * channel),
                              I2C_MEMADD_SIZE_8BIT, (uint8_t *)&regs, sizeof regs,
                              I2C_TIMEOUT_MS);
 }
 
-HAL_StatusTypeDef PCA9685_WriteAll(const PCA9685 *dev, const uint16_t duty12[PCA9685_NUM_CHANNELS])
+HAL_StatusTypeDef PCA9685_WriteAll(const Pca9685Device *dev, const uint16_t duty12[PCA9685_NUM_CHANNELS])
 {
-    ChannelRegs regs[PCA9685_NUM_CHANNELS];
+    Pca9685ChannelRegs regs[PCA9685_NUM_CHANNELS];
 
     for (uint8_t ch = 0; ch < PCA9685_NUM_CHANNELS; ch++) {
         regs[ch] = encode_channel(duty12[ch]);
