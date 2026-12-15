@@ -3,7 +3,7 @@
  * =============================================================================
  * Each LED is a tiny state machine with three phases:
  *
- *     IDLE --event--> LIT (250 ms) --> DARK GAP (250 ms) --> IDLE
+ *     IDLE --blink--> LIT (250 ms) --> DARK GAP (250 ms) --> IDLE
  *                                          |
  *                                          +--> LIT again, if another event
  *                                               arrived during the blink
@@ -13,12 +13,13 @@
  * and a burst of frames can never build up a long queue of blinks.
  * ========================================================================== */
 #include "status_led.h"
+#include "configuration.h"
 
 /* BlinkPhase: where one LED is in its blink. */
 typedef enum {
     BLINK_IDLE = 0,    /* dark, nothing to do                        */
-    BLINK_LIT,         /* lit, waiting STATUS_LED_ON_MS              */
-    BLINK_DARK_GAP     /* dark, waiting STATUS_LED_OFF_MS before the next blink can start */
+    BLINK_LIT,         /* lit, waiting config.status_led_on_ms              */
+    BLINK_DARK_GAP     /* dark, waiting config.status_led_off_ms before the next blink can start */
 } BlinkPhase;
 
 /* StatusLedBlinker: one status LED and where it is in its blink. */
@@ -39,11 +40,11 @@ static StatusLedBlinker blinkers[STATUS_LED_COUNT] = {
 /* -----------------------------------------------------------------------------
  * set_led - light or darken one LED.
  *   lit: 1 = light it, 0 = darken it.
- *   Handles STATUS_LED_ACTIVE_HIGH, so the rest of the file never has to.
+ *   Handles config.status_leds_active_high (configuration.c), so the rest of the file never has to.
  * -------------------------------------------------------------------------- */
 static void set_led(const StatusLedBlinker *blinker, uint8_t lit)
 {
-    uint8_t pin_high = STATUS_LED_ACTIVE_HIGH ? lit : (uint8_t)!lit;
+    uint8_t pin_high = config.status_leds_active_high ? lit : (uint8_t)!lit;
     HAL_GPIO_WritePin(blinker->gpio_port, blinker->gpio_pin, pin_high ? GPIO_PIN_SET : GPIO_PIN_RESET);
 }
 
@@ -70,9 +71,9 @@ void StatusLed_Init(void)
 }
 
 /* -----------------------------------------------------------------------------
- * StatusLed_Event - see status_led.h
+ * StatusLed_Blink - see status_led.h
  * -------------------------------------------------------------------------- */
-void StatusLed_Event(StatusLedId which_led)
+void StatusLed_Blink(StatusLedId which_led)
 {
     if (which_led >= STATUS_LED_COUNT) return;
     StatusLedBlinker *blinker = &blinkers[which_led];
@@ -94,11 +95,11 @@ void StatusLed_Poll(void)
         StatusLedBlinker *blinker = &blinkers[led];
         uint32_t time_in_phase_ms = now_ms - blinker->phase_started_ms;
 
-        if (blinker->phase == BLINK_LIT && time_in_phase_ms >= STATUS_LED_ON_MS) {
+        if (blinker->phase == BLINK_LIT && time_in_phase_ms >= config.status_led_on_ms) {
             set_led(blinker, 0);                         /* lit time is up: go dark */
             blinker->phase            = BLINK_DARK_GAP;
             blinker->phase_started_ms = now_ms;
-        } else if (blinker->phase == BLINK_DARK_GAP && time_in_phase_ms >= STATUS_LED_OFF_MS) {
+        } else if (blinker->phase == BLINK_DARK_GAP && time_in_phase_ms >= config.status_led_off_ms) {
             if (blinker->another_blink_wanted) {         /* gap is up: blink again or stop */
                 blinker->another_blink_wanted = 0;
                 start_blink(blinker);

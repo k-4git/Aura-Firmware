@@ -3,7 +3,7 @@
  * =============================================================================
  *   LED1 blinks once for every CAN frame received.
  *   LED3 blinks once for every CAN frame sent.
- * One blink = 250 ms lit, then 250 ms dark.
+ * One blink = config.status_led_on_ms lit (250 ms), then config.status_led_off_ms dark (250 ms).
  *
  * Nothing here ever waits (no HAL_Delay). StatusLed_Poll() just looks at the
  * clock on each pass of the main loop and switches the LED when time is up.
@@ -14,15 +14,7 @@
 #include "main.h"
 #include <stdint.h>
 
-#define STATUS_LED_ON_MS   250u    /* how long the LED stays lit for one blink      */
-#define STATUS_LED_OFF_MS  250u    /* dark gap after each blink, so blinks are visible */
-
-/* 1 = the LED lights when its pin is HIGH.
- * 0 = the LED lights when its pin is LOW.
- * If the LEDs are lit while idle and blink "off", change this to 0. */
-#ifndef STATUS_LED_ACTIVE_HIGH
-#define STATUS_LED_ACTIVE_HIGH  1
-#endif
+/* Blink times and LED polarity are settings: see section 4 of configuration.c. */
 
 /* StatusLedId: which status LED. */
 typedef enum {
@@ -38,12 +30,12 @@ typedef enum {
 void StatusLed_Init(void);
 
 /*
- * StatusLed_Event - ask for one blink.
+ * StatusLed_Blink - ask for one blink.
  *   which_led:  STATUS_LED_RX (LED1) or STATUS_LED_TX (LED3).
  *   If the LED is idle it lights immediately. If it is already blinking,
  *   ONE more blink is remembered and follows the current one.
  */
-void StatusLed_Event(StatusLedId which_led);
+void StatusLed_Blink(StatusLedId which_led);
 
 /*
  * StatusLed_Poll - move each LED on to its next step when its time is up.

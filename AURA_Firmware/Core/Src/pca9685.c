@@ -48,7 +48,7 @@ typedef struct {
  * -------------------------------------------------------------------------- */
 static uint16_t hal_address(const Pca9685Device *device)
 {
-    return (uint16_t)(device->i2c_address_7bit << 1);
+    return (uint16_t)(device->i2c_address << 1);
 }
 
 /* -----------------------------------------------------------------------------
@@ -101,7 +101,7 @@ static uint8_t prescale_for_frequency(uint16_t pwm_frequency_hz)
 }
 
 /* -----------------------------------------------------------------------------
- * PCA9685_Init - see pca9685.h
+ * Pca9685_Init - see pca9685.h
  * Steps, in the order the datasheet requires:
  *   1. sleep (the prescaler can only be written while asleep)
  *   2. write the prescaler (sets the PWM frequency)
@@ -109,7 +109,7 @@ static uint8_t prescale_for_frequency(uint16_t pwm_frequency_hz)
  *   4. wake up with auto-increment on, wait 1 ms for the oscillator
  *   5. turn all 16 channels off
  * -------------------------------------------------------------------------- */
-HAL_StatusTypeDef PCA9685_Init(const Pca9685Device *device)
+HAL_StatusTypeDef Pca9685_Init(const Pca9685Device *device)
 {
     HAL_StatusTypeDef i2c_result;
 
@@ -129,14 +129,14 @@ HAL_StatusTypeDef PCA9685_Init(const Pca9685Device *device)
     HAL_Delay(1);                                    /* oscillator needs 500 us to start */
 
     uint16_t all_channels_off[PCA9685_NUM_CHANNELS] = {0};
-    return PCA9685_WriteAll(device, all_channels_off);
+    return Pca9685_WriteAll(device, all_channels_off);
 }
 
 /* -----------------------------------------------------------------------------
- * PCA9685_SetChannel - see pca9685.h
+ * Pca9685_SetChannel - see pca9685.h
  * Writes the 4 registers of one channel in one I2C transfer.
  * -------------------------------------------------------------------------- */
-HAL_StatusTypeDef PCA9685_SetChannel(const Pca9685Device *device, uint8_t channel, uint16_t duty_12bit)
+HAL_StatusTypeDef Pca9685_SetChannel(const Pca9685Device *device, uint8_t channel, uint16_t duty_12bit)
 {
     if (channel >= PCA9685_NUM_CHANNELS) return HAL_ERROR;
 
@@ -148,12 +148,12 @@ HAL_StatusTypeDef PCA9685_SetChannel(const Pca9685Device *device, uint8_t channe
 }
 
 /* -----------------------------------------------------------------------------
- * PCA9685_WriteAll - see pca9685.h
+ * Pca9685_WriteAll - see pca9685.h
  * Builds all 16 x 4 = 64 register bytes, then writes them in one transfer
- * starting at channel 0. Auto-increment (set in PCA9685_Init) makes the chip
+ * starting at channel 0. Auto-increment (set in Pca9685_Init) makes the chip
  * step through the registers by itself.
  * -------------------------------------------------------------------------- */
-HAL_StatusTypeDef PCA9685_WriteAll(const Pca9685Device *device, const uint16_t duty_12bit[PCA9685_NUM_CHANNELS])
+HAL_StatusTypeDef Pca9685_WriteAll(const Pca9685Device *device, const uint16_t duty_12bit[PCA9685_NUM_CHANNELS])
 {
     Pca9685ChannelRegs all_regs[PCA9685_NUM_CHANNELS];
 

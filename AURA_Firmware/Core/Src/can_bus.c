@@ -1,29 +1,30 @@
 /* =============================================================================
- * can_comm.c  -  CAN receive queue, send, and bus watchdog (see can_comm.h)
+ * can_bus.c  -  CAN receive queue, send, and bus watchdog (see can_bus.h)
  * =============================================================================
  * Reading guide, top to bottom:
  *   1. Settings and state      the receive queue, the send watchdog, the error monitor
- *   2. Start-up                CanComm_Init
- *   3. Receive                 the interrupt fills the queue, CanComm_Pop empties it
- *   4. Send                    CanComm_Send
- *   5. Housekeeping            cancel stuck frames, print CAN errors (CanComm_Poll)
+ *   2. Start-up                CanBus_Init
+ *   3. Receive                 the interrupt fills the queue, CanBus_ReadFrame empties it
+ *   4. Send                    CanBus_Send
+ *   5. Housekeeping            cancel stuck frames, print CAN errors (CanBus_Poll)
+ *
+ * Settings used from configuration.c: can_ack_timeout_ms, can_send_wait_ms, print_can_errors.
  *
  * The receive interrupt ONLY copies the frame into the queue. All slow work
  * (I2C, printf) happens later in the main loop.
  * ========================================================================== */
-#include "can_comm.h"
+#include "can_bus.h"
+#include "configuration.h"
 #include "status_led.h"
 #include <stdio.h>
 
 /* =============================================================================
  * 1. Settings and state
  * ========================================================================== */
-#define CAN_DIAG_LOG            1      /* 1 = print CAN error counters on COM4, 0 = quiet */
 #define RX_QUEUE_SLOTS          16u    /* frames the queue can hold (one slot is always left empty,
                                           so 15 frames can wait at once) */
 #define TX_MAILBOX_COUNT        3u     /* the STM32 CAN hardware has 3 transmit mailboxes */
-#define TX_MAILBOX_WAIT_MS      10u    /* CanComm_Send waits at most this long for a free mailbox */
-#define TX_ACK_TIMEOUT_MS       50u    /* a sent frame nobody acknowledges is cancelled after this */
+/* The send timeouts and the "print errors" switch are settings: see configuration.c. */
 #define ERROR_REPORT_PERIOD_MS  1000u  /* how often to look at the CAN error counters */
 
 extern CAN_HandleTypeDef hcan;         /* created by CubeMX in main.c */
@@ -38,7 +39,7 @@ typedef struct {
 } CanRxQueue;
 
 /* CanTxMailboxWatch: watches one hardware transmit mailbox, so a frame stuck
- * in it (nobody acknowledging) can be cancelled after TX_ACK_TIMEOUT_MS. */
+ * in it (nobody acknowledging) can be cancelled after config.can_ack_timeout_ms. */
 typedef struct {
     uint32_t mailbox_mask;             /* CAN_TX_MAILBOX0/1/2: which mailbox this watches */
     uint32_t queued_at_ms;             /* HAL_GetTick() when our frame went into it        */
@@ -65,12 +66,12 @@ static CanErrorMonitor   error_monitor;
  * ========================================================================== */
 
 /* -----------------------------------------------------------------------------
- * CanComm_Init - see can_comm.h
+ * CanBus_Init - see can_comm.h
  * The filter is in "ID + mask" mode with mask = 0, which means "do not check
- * any ID bit", so every frame is accepted. commands.c ignores IDs it does not use.
+ * any ID bit", so every frame is accepted. command_handler.c ignores IDs it does not use.
  * If any step fails, Error_Handler() stops the program (a CubeMX setup problem).
  * -------------------------------------------------------------------------- */
-void CanComm_Init(void)
+void CanBus_Init(void)
 {
     CAN_FilterTypeDef accept_all_filter = {0};
     accept_all_filter.FilterBank           = 0;
@@ -120,15 +121,15 @@ void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *can_handle)
 }
 
 /* -----------------------------------------------------------------------------
- * CanComm_Pop - see can_comm.h
+ * CanBus_ReadFrame - see can_comm.h
  * -------------------------------------------------------------------------- */
-uint8_t CanComm_Pop(CanFrame *frame_out)
+uint8_t CanBus_ReadFrame(CanFrame *frame_out)
 {
     if (rx_queue.read_index == rx_queue.write_index) return 0;     /* queue empty */
 
     *frame_out = rx_queue.frames[rx_queue.read_index];
     rx_queue.read_index = (uint8_t)((rx_queue.read_index + 1u) % RX_QUEUE_SLOTS);
-    StatusLed_Event(STATUS_LED_RX);                                  /* LED1: a frame was received */
+    StatusLed_Blink(STATUS_LED_RX);                                  /* LED1: a frame was received */
     return 1;
 }
 
@@ -137,12 +138,12 @@ uint8_t CanComm_Pop(CanFrame *frame_out)
  * ========================================================================== */
 
 /* -----------------------------------------------------------------------------
- * CanComm_Send - see can_comm.h
+ * CanBus_Send - see can_comm.h
  * Steps: build the header, wait (max 10 ms) for a free mailbox, hand the frame
- * to the hardware, then note which mailbox it went into so CanComm_Poll can
+ * to the hardware, then note which mailbox it went into so CanBus_Poll can
  * cancel it if nobody acknowledges it.
  * -------------------------------------------------------------------------- */
-HAL_StatusTypeDef CanComm_Send(uint32_t id, const uint8_t *data, uint8_t length)
+HAL_StatusTypeDef CanBus_Send(uint32_t id, const uint8_t *data, uint8_t length)
 {
     CAN_TxHeaderTypeDef tx_header = {0};
     uint32_t            mailbox_used = 0;
@@ -159,7 +160,7 @@ HAL_StatusTypeDef CanComm_Send(uint32_t id, const uint8_t *data, uint8_t length)
 
     uint32_t wait_started_ms = HAL_GetTick();
     while (HAL_CAN_GetTxMailboxesFreeLevel(&hcan) == 0u) {
-        if ((HAL_GetTick() - wait_started_ms) > TX_MAILBOX_WAIT_MS) return HAL_TIMEOUT;
+        if ((HAL_GetTick() - wait_started_ms) > config.can_send_wait_ms) return HAL_TIMEOUT;
     }
 
     HAL_StatusTypeDef send_result = HAL_CAN_AddTxMessage(&hcan, &tx_header, tx_data, &mailbox_used);
@@ -170,7 +171,7 @@ HAL_StatusTypeDef CanComm_Send(uint32_t id, const uint8_t *data, uint8_t length)
                 tx_mailbox_watch[i].waiting_for_ack = 1;
             }
         }
-        StatusLed_Event(STATUS_LED_TX);                              /* LED3: a frame was sent */
+        StatusLed_Blink(STATUS_LED_TX);                              /* LED3: a frame was sent */
     }
     return send_result;
 }
@@ -178,7 +179,6 @@ HAL_StatusTypeDef CanComm_Send(uint32_t id, const uint8_t *data, uint8_t length)
 /* =============================================================================
  * 5. Housekeeping
  * ========================================================================== */
-#if CAN_DIAG_LOG
 /* -----------------------------------------------------------------------------
  * last_error_code_text - plain-English meaning of the CAN "last error code".
  *   last_error_code: 0..7, from bits 4..6 of the CAN ESR register.
@@ -224,11 +224,10 @@ static void print_errors_if_changed(uint32_t now_ms)
            (unsigned long)tx_error_count, (unsigned long)rx_error_count,
            is_bus_off ? "BUS-OFF" : "", last_error_code_text(last_error_code));
 }
-#endif
 
 /* -----------------------------------------------------------------------------
  * cancel_unacknowledged_frames - free any mailbox whose frame nobody
- * acknowledged within TX_ACK_TIMEOUT_MS.
+ * acknowledged within config.can_ack_timeout_ms.
  *   Why: the CAN hardware automatically resends a frame until some node
  *   acknowledges it. With no listener that is forever, and the bus is jammed.
  * -------------------------------------------------------------------------- */
@@ -240,25 +239,23 @@ static void cancel_unacknowledged_frames(uint32_t now_ms)
 
         if (!HAL_CAN_IsTxMessagePending(&hcan, watch->mailbox_mask)) {
             watch->waiting_for_ack = 0;                              /* sent and acknowledged */
-        } else if ((now_ms - watch->queued_at_ms) >= TX_ACK_TIMEOUT_MS) {
+        } else if ((now_ms - watch->queued_at_ms) >= config.can_ack_timeout_ms) {
             HAL_CAN_AbortTxRequest(&hcan, watch->mailbox_mask);     /* give up on it */
             watch->waiting_for_ack = 0;
-#if CAN_DIAG_LOG
-            printf("CAN: reply cancelled, no ACK within %u ms\r\n", (unsigned)TX_ACK_TIMEOUT_MS);
-#endif
+            if (config.print_can_errors) {
+                printf("CAN: reply cancelled, no ACK within %u ms\r\n", (unsigned)config.can_ack_timeout_ms);
+            }
         }
     }
 }
 
 /* -----------------------------------------------------------------------------
- * CanComm_Poll - see can_comm.h
+ * CanBus_Poll - see can_comm.h
  * -------------------------------------------------------------------------- */
-void CanComm_Poll(void)
+void CanBus_Poll(void)
 {
     uint32_t now_ms = HAL_GetTick();
 
     cancel_unacknowledged_frames(now_ms);
-#if CAN_DIAG_LOG
-    print_errors_if_changed(now_ms);
-#endif
+    if (config.print_can_errors) print_errors_if_changed(now_ms);
 }

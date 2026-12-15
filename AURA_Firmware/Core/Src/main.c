@@ -22,9 +22,11 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include <stdio.h>
-#include "can_comm.h"
-#include "commands.h"
-#include "retarget.h"
+#include "can_bus.h"
+#include "command_handler.h"
+#include "configuration.h"
+#include "debug_print.h"
+#include "pwm_outputs.h"
 #include "status_led.h"
 /* USER CODE END Includes */
 
@@ -120,15 +122,16 @@ int main(void)
   MX_TIM4_Init();
   MX_USART2_UART_Init();
   /* USER CODE BEGIN 2 */
-  /* SPI1_CS (PA4) is active-low: CubeMX starts it LOW (= chip selected).
-   * Deselect the SPI chip straight away. Better: set PA4 "GPIO output level"
-   * to High in CubeMX, then this line is not needed. */
-  HAL_GPIO_WritePin(SPI1_CS_GPIO_Port, SPI1_CS_Pin, GPIO_PIN_SET);
-  Retarget_Init();
-  printf("\r\nBoot OK, SYSCLK = %lu Hz\r\n", HAL_RCC_GetSysClockFreq());
-  StatusLed_Init();
-  CanComm_Init();
-  Commands_Init();
+  /* Start-up, in this order. Settings: see configuration.c */
+  HAL_GPIO_WritePin(SPI1_CS_GPIO_Port, SPI1_CS_Pin, GPIO_PIN_SET);  /* SPI chip select is active low: deselect it.
+                                                                       Not needed once PA4 is set High in CubeMX. */
+  DebugPrint_Init();          /* printf -> COM4                                    */
+  printf("\r\nBoot OK: %s %s, SYSCLK = %lu Hz\r\n", FIRMWARE_NAME, FIRMWARE_VERSION, HAL_RCC_GetSysClockFreq());
+  Configuration_Check();      /* prints "CONFIG ERROR" for any setting that cannot work */
+  StatusLed_Init();           /* LED1 and LED3 off                                 */
+  CanBus_Init();              /* start CAN, accept every ID                        */
+  PwmOutputs_Init();          /* both PCA9685 boards set up, all 32 PWM pins off   */
+  CommandHandler_Init();      /* Start State or Stop State                         */
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -138,9 +141,10 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-    Commands_Poll();
-    CanComm_Poll();
-    StatusLed_Poll();
+    /* Main loop: each call does a little work and returns at once (nothing waits). */
+    CommandHandler_Poll();    /* handle every received CAN frame, send the replies  */
+    CanBus_Poll();            /* cancel unacknowledged replies, print CAN errors    */
+    StatusLed_Poll();         /* turn LED1 / LED3 off when their blink time is up   */
   }
   /* USER CODE END 3 */
 }

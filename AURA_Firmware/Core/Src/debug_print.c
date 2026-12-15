@@ -1,11 +1,11 @@
 /* =============================================================================
- * retarget.c  -  makes printf() print on COM4 (USART1, ST-LINK virtual COM port)
+ * debug_print.c  -  makes printf() print on COM4 (USART1, ST-LINK virtual COM port)
  * =============================================================================
  * printf() formats the text, then calls _write() to output it. The C library's
  * own _write() does nothing on a microcontroller, so we provide one that sends
  * the text out of USART1.
  * ========================================================================== */
-#include "retarget.h"
+#include "debug_print.h"
 #include "main.h"
 #include <stdio.h>
 
@@ -26,9 +26,9 @@ int _write(int file_descriptor, char *text, int length)
 }
 
 /* -----------------------------------------------------------------------------
- * Retarget_Init - see retarget.h
+ * DebugPrint_Init - see debug_print.h
  * -------------------------------------------------------------------------- */
-void Retarget_Init(void)
+void DebugPrint_Init(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);   /* no buffering: text appears immediately */
 }
