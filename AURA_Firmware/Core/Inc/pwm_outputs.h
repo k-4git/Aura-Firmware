@@ -40,6 +40,15 @@ uint8_t PwmOutputs_Init(void);
 uint8_t PwmOutputs_SetPins(uint32_t pins_on);
 
 /*
+ * PwmOutputs_TurnAllOff - turn every one of the 32 PWM pins off (all solenoids closed).
+ *   Used when the device enters the Stop State. The Duty Cycle is kept, so the
+ *   pins come back at the same brightness when the PC turns them on again.
+ *   Returns: PROTOCOL_ERROR_* (see the top of this file). If a board does not
+ *            answer, its outputs may still be on: the error says which board.
+ */
+uint8_t PwmOutputs_TurnAllOff(void);
+
+/*
  * PwmOutputs_SetDutyCycle - change the brightness of every pin that is on.
  *   duty_cycle: 0x00 = 0% ... 0xFF = 100%. Pins that are off stay off.
  *   Returns:    PROTOCOL_ERROR_* (see the top of this file).

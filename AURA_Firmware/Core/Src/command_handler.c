@@ -13,7 +13,8 @@
  *       |  +-- Start/Stop FF
  *       +----- Start/Stop 00
  *       v
- *   STOP STATE                PWM State and Duty Cycle get Status Error + 06
+ *   STOP STATE                all 32 PWM outputs OFF (solenoids closed);
+ *                             PWM State and Duty Cycle get Status Error + 06
  *
  * The CAN IDs come from config.can_id in configuration.c.
  * ========================================================================== */
@@ -31,7 +32,7 @@
 
 /* OperatingState: which of the two states the device is in. */
 typedef enum {
-    STOP_STATE  = 0,    /* only Start/Stop is handled; outputs hold their last value */
+    STOP_STATE  = 0,    /* all PWM outputs off; only Start/Stop is handled */
     START_STATE = 1     /* normal operation */
 } OperatingState;
 
@@ -45,23 +46,35 @@ static OperatingState operating_state;
 
 /* -----------------------------------------------------------------------------
  * run_start_stop - Start/Stop (default ID 0x100).
- *   data[0] = FF: go to the Start State.  data[0] = 00: go to the Stop State.
- *   Any other value: error 01 (bad frame), and the state does not change.
+ *   data[0] = FF: go to the Start State. The outputs stay off until the PC
+ *                 sends a PWM State command.
+ *   data[0] = 00: go to the Stop State and turn EVERY PWM output off
+ *                 (all solenoids closed), whatever was on before.
+ *   Any other value: error 01 (bad frame), and nothing changes.
+ *   Returns: PROTOCOL_ERROR_NONE, or a board error if a board did not answer
+ *            while turning everything off. The device is in the Stop State
+ *            either way, so no other command can turn an output on.
  * -------------------------------------------------------------------------- */
 static uint8_t run_start_stop(const CanFrame *frame)
 {
     ProtocolStartStopMessage message;
     memcpy(&message, frame->data, sizeof message);
+    uint8_t error_code = PROTOCOL_ERROR_NONE;
 
-    if (message.start == PROTOCOL_START_VALUE)     operating_state = START_STATE;
-    else if (message.start == PROTOCOL_STOP_VALUE) operating_state = STOP_STATE;
-    else                                           return PROTOCOL_ERROR_BAD_FRAME;
+    if (message.start == PROTOCOL_START_VALUE) {
+        operating_state = START_STATE;
+    } else if (message.start == PROTOCOL_STOP_VALUE) {
+        operating_state = STOP_STATE;
+        error_code = PwmOutputs_TurnAllOff();
+    } else {
+        return PROTOCOL_ERROR_BAD_FRAME;
+    }
 
     if (config.print_debug_messages) {
         printf("  %s\r\n", (operating_state == START_STATE) ? "START STATE: normal operation"
-                                                             : "STOP STATE: only Start/Stop FF is accepted");
+                                                             : "STOP STATE: all PWM outputs off, only Start/Stop FF is accepted");
     }
-    return PROTOCOL_ERROR_NONE;
+    return error_code;
 }
 
 /* -----------------------------------------------------------------------------

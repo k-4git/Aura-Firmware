@@ -21,7 +21,7 @@ const Configuration config = {
      * ====================================================================== */
 
     /* Which state the device is in right after power-up or reset.
-     *   false = Stop State : 0x200 and 0x300 are refused until the PC sends 0x100 FF
+     *   false = Stop State : all PWM outputs off; 0x200 and 0x300 are refused until the PC sends 0x100 FF
      *   true  = Start State: commands work straight away                          */
     .power_up_in_start_state = false,
 

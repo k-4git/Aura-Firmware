@@ -5,7 +5,8 @@
  *   1. State                  what we remember: the two boards, which pins are on, the duty
  *   2. Helpers                duty conversion, writing one board, writing both boards
  *   3. Debug help             the I2C scan printed when a board does not answer
- *   4. Public functions       PwmOutputs_Init, PwmOutputs_SetPins, PwmOutputs_SetDutyCycle
+ *   4. Public functions       PwmOutputs_Init, PwmOutputs_SetPins, PwmOutputs_TurnAllOff,
+ *                             PwmOutputs_SetDutyCycle
  *
  * The board settings (address, polarity, frequency) come from configuration.c.
  * ========================================================================== */
@@ -173,6 +174,12 @@ uint8_t PwmOutputs_Init(void)
 uint8_t PwmOutputs_SetPins(uint32_t new_pins_on)
 {
     pins_on = new_pins_on;
+    return write_both_boards();
+}
+
+uint8_t PwmOutputs_TurnAllOff(void)
+{
+    pins_on = 0;                       /* every bit 0 = every PWM pin off */
     return write_both_boards();
 }
 

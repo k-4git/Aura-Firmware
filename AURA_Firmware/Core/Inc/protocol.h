@@ -13,7 +13,7 @@
  *   channel 0..15   one output of ONE PCA9685 chip, numbered the way the chip sees it
  *   DLC             "data length code" = number of data bytes in a CAN frame (0..8)
  *   Start State     normal operation: every command is handled
- *   Stop State      only Start/Stop is handled; the outputs hold their last value
+ *   Stop State      every PWM output is OFF and only Start/Stop is handled
  * ========================================================================== */
 #ifndef PROTOCOL_H
 #define PROTOCOL_H

@@ -23,7 +23,7 @@
  * v0.x = still being tested on the bench. v1.0 = everything confirmed working.
  * Change the version here (and on the Firmware tab of the spreadsheet) for every release. */
 #define FIRMWARE_NAME     "Aura Firmware"
-#define FIRMWARE_VERSION  "v0.5"
+#define FIRMWARE_VERSION  "v0.6"
 
 /* PwmBoardSettings: the settings of one PCA9685 PWM board. */
 typedef struct {

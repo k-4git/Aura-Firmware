@@ -7,8 +7,8 @@
  *
  * The device is a two-state machine:
  *   START STATE   normal operation: PWM State and Duty Cycle are handled
- *   STOP STATE    only Start/Stop is handled; the others get error 06.
- *                 The PWM outputs hold their last value.
+ *   STOP STATE    every PWM output is turned OFF (all solenoids closed).
+ *                 Only Start/Stop is handled; the others get error 06.
  *   Start/Stop with FF -> Start State.   Start/Stop with 00 -> Stop State.
  *   Power-up state: config.power_up_in_start_state in configuration.c.
  * ========================================================================== */
