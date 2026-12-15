@@ -1,83 +1,96 @@
-/* protocol.h
- * The ONE place where the CAN protocol lives.
- * Everything here matches the "Protocol" tab of the spreadsheet, row for row:
- *   1. the CAN IDs
- *   2. the command and error codes
- *   3. one struct per message, one named field per data byte
- */
+/* =============================================================================
+ * protocol.h  -  what the data bytes of each CAN message mean
+ * =============================================================================
+ * Matches the "Protocol" tab of the spreadsheet.
+ * The CAN IDs themselves are settings: see config.can_id in configuration.c.
+ *
+ *   Part 1  command codes and error codes (sent back in the 0x400 / 0x404 replies)
+ *   Part 2  one struct per CAN message, one named field per data byte
+ *
+ * Words used in the whole project:
+ *   PWM pin 1..32   one output, numbered the way the PC sees it
+ *   PWM board 1/2   the PCA9685 on I2C1 (pins 1..16) / on I2C2 (pins 17..32)
+ *   channel 0..15   one output of ONE PCA9685 chip, numbered the way the chip sees it
+ *   DLC             "data length code" = number of data bytes in a CAN frame (0..8)
+ *   Start State     normal operation: every command is handled
+ *   Stop State      only Start/Stop is handled; the outputs hold their last value
+ * ========================================================================== */
 #ifndef PROTOCOL_H
 #define PROTOCOL_H
 
 #include <stdint.h>
 
-/* ------------------------------------------------------------------ */
-/* 1. CAN IDs (standard 11-bit)                                       */
-/* ------------------------------------------------------------------ */
-#define PROTO_ID_LED_STATE    0x200u   /* PC -> STM32 : 32 LED bits         */
-#define PROTO_ID_DUTY         0x300u   /* PC -> STM32 : Duty Cycle          */
-#define PROTO_ID_STATUS_OK    0x400u   /* STM32 -> PC : command worked      */
-#define PROTO_ID_STATUS_ERR   0x404u   /* STM32 -> PC : command failed      */
+/* -----------------------------------------------------------------------------
+ * Part 1. Codes
+ * -------------------------------------------------------------------------- */
 
-/* ------------------------------------------------------------------ */
-/* 2. Codes                                                           */
-/* ------------------------------------------------------------------ */
-/* Command codes: first byte of a status frame says which command it answers */
-#define PROTO_CMD_LED_STATE   0x00u
-#define PROTO_CMD_DUTY        0x01u
-#define PROTO_CMD_UNKNOWN     0xFFu    /* the ID was not a command we know (no command code exists) */
+/* Command codes: data[0] of every reply says which command it answers. */
+#define PROTOCOL_COMMAND_PWM_STATE     0x00u   /* reply to PWM State  (0x200) */
+#define PROTOCOL_COMMAND_DUTY_CYCLE    0x01u   /* reply to Duty Cycle (0x300) */
+#define PROTOCOL_COMMAND_START_STOP    0x02u   /* reply to Start/Stop (0x100) */
 
-/* Error codes: second byte of a 0x404 frame says why it failed */
-#define PROTO_ERR_NONE        0x00u    /* internal only, never sent on the bus */
-#define PROTO_ERR_BAD_FRAME   0x01u    /* wrong number of data bytes (DLC)     */
-#define PROTO_ERR_I2C1        0x02u    /* I2C1 PCA9685 did not answer          */
-#define PROTO_ERR_I2C2        0x03u    /* I2C2 PCA9685 did not answer          */
-#define PROTO_ERR_BOTH        0x04u    /* neither PCA9685 answered             */
-#define PROTO_ERR_UNKNOWN_ID  0x05u    /* no command exists for that CAN ID    */
+/* Error codes: data[1] of a Status Error (0x404) reply says why it failed. */
+#define PROTOCOL_ERROR_NONE            0x00u   /* no error: used inside the code only, never sent */
+#define PROTOCOL_ERROR_BAD_FRAME       0x01u   /* wrong number of data bytes, or a value that is not allowed */
+#define PROTOCOL_ERROR_BOARD_1_FAILED  0x02u   /* PWM board 1 (I2C1) did not answer */
+#define PROTOCOL_ERROR_BOARD_2_FAILED  0x03u   /* PWM board 2 (I2C2) did not answer */
+#define PROTOCOL_ERROR_BOTH_FAILED     0x04u   /* neither PWM board answered        */
+/* 0x05 is retired (it used to mean "unknown ID"). Do not reuse it.
+ * A CAN ID we do not use is ignored with no reply, because other devices share the bus. */
+#define PROTOCOL_ERROR_STOP_STATE      0x06u   /* in the Stop State: only Start/Stop is accepted */
 
-/* Hardware sizes */
-#define PROTO_NUM_BOARDS      2u       /* board 0 = I2C1, board 1 = I2C2 */
-#define PROTO_LEDS_PER_BOARD  16u      /* LEDs 1..16 on I2C1, 17..32 on I2C2 */
+/* The only two allowed values of the Start/Stop data byte. */
+#define PROTOCOL_START_VALUE           0xFFu   /* all ones : go to the Start State */
+#define PROTOCOL_STOP_VALUE            0x00u   /* all zeros: go to the Stop State  */
 
-/* Power-up Duty Cycle: 0x80 = 128 = about 50% */
-#define PROTO_DEFAULT_DUTY    0x80u
+/* -----------------------------------------------------------------------------
+ * Part 2. Message layouts: the data bytes of each CAN frame
+ * Every field is one byte, so the compiler adds no padding and a struct can be
+ * copied straight from or to the frame's data bytes.
+ * -------------------------------------------------------------------------- */
 
-/* ------------------------------------------------------------------ */
-/* 3. Message layouts (the data bytes of each frame)                  */
-/*    Every field is one byte, so there is no padding to worry about. */
-/* ------------------------------------------------------------------ */
-
-/* 0x200 LED State, 4 bytes. One bit per LED, MSB first:
- * bit 7 of a byte is the lowest LED number that byte controls. 1 = on. */
+/* Start/Stop (0x100): 1 data byte. */
 typedef struct {
-    uint8_t leds_1_8;      /* data[0]  LEDs  1..8   -> I2C1 pins 0..7  */
-    uint8_t leds_9_16;     /* data[1]  LEDs  9..16  -> I2C1 pins 8..15 */
-    uint8_t leds_17_24;    /* data[2]  LEDs 17..24  -> I2C2 pins 0..7  */
-    uint8_t leds_25_32;    /* data[3]  LEDs 25..32  -> I2C2 pins 8..15 */
-} ProtoLedStateMsg;
+    uint8_t start;         /* data[0]  FF = go to the Start State, 00 = go to the Stop State */
+} ProtocolStartStopMessage;
 
-/* 0x300 Set Duty Cycle, 1 byte: 0x00 = 0%, 0xFF = 100%. */
+/* PWM State (0x200): 4 data bytes = ONE 32-bit number, lowest byte on the RIGHT.
+ *   PWM pin n is bit (n-1) of the number. 1 = on, 0 = off.
+ *   Example: PWM pin 3 only = 0x00000004 = data 00 00 00 04 */
 typedef struct {
-    uint8_t duty;          /* data[0] */
-} ProtoDutyMsg;
+    uint8_t pins_25_32;    /* data[0]  highest byte: PWM pins 25..32 (bit 0 = pin 25) */
+    uint8_t pins_17_24;    /* data[1]  PWM pins 17..24 (bit 0 = pin 17)                */
+    uint8_t pins_9_16;     /* data[2]  PWM pins  9..16 (bit 0 = pin 9)                 */
+    uint8_t pins_1_8;      /* data[3]  lowest byte: PWM pins 1..8 (bit 0 = pin 1)      */
+} ProtocolPwmStateMessage;
 
-/* 0x400 Status OK, 1 byte. */
+/* Duty Cycle (0x300): 1 data byte. */
 typedef struct {
-    uint8_t command;       /* data[0]  PROTO_CMD_* that just worked */
-} ProtoStatusOkMsg;
+    uint8_t duty_cycle;    /* data[0]  00 = 0%, 80 = about 50%, FF = 100% */
+} ProtocolDutyCycleMessage;
 
-/* 0x404 Status Error, 2 bytes. */
+/* Status OK (0x400): 1 data byte. */
 typedef struct {
-    uint8_t command;       /* data[0]  PROTO_CMD_* that just failed */
-    uint8_t error;         /* data[1]  PROTO_ERR_* reason           */
-} ProtoStatusErrMsg;
+    uint8_t command;       /* data[0]  PROTOCOL_COMMAND_* that worked */
+} ProtocolStatusOkMessage;
 
-/* Data lengths (DLC) come straight from the structs, so they cannot drift. */
-#define PROTO_DLC_LED_STATE   ((uint8_t)sizeof(ProtoLedStateMsg))
-#define PROTO_DLC_DUTY        ((uint8_t)sizeof(ProtoDutyMsg))
+/* Status Error (0x404): 2 data bytes. */
+typedef struct {
+    uint8_t command;       /* data[0]  PROTOCOL_COMMAND_* that failed */
+    uint8_t error;         /* data[1]  PROTOCOL_ERROR_* saying why    */
+} ProtocolStatusErrorMessage;
 
-_Static_assert(sizeof(ProtoLedStateMsg)  == 4, "0x200 must be 4 bytes");
-_Static_assert(sizeof(ProtoDutyMsg)      == 1, "0x300 must be 1 byte");
-_Static_assert(sizeof(ProtoStatusOkMsg)  == 1, "0x400 must be 1 byte");
-_Static_assert(sizeof(ProtoStatusErrMsg) == 2, "0x404 must be 2 bytes");
+/* Expected number of data bytes (DLC) of each command, taken from its struct,
+ * so the two can never disagree. */
+#define PROTOCOL_DLC_START_STOP  ((uint8_t)sizeof(ProtocolStartStopMessage))
+#define PROTOCOL_DLC_PWM_STATE   ((uint8_t)sizeof(ProtocolPwmStateMessage))
+#define PROTOCOL_DLC_DUTY_CYCLE  ((uint8_t)sizeof(ProtocolDutyCycleMessage))
+
+/* Build-time checks: the build stops if a struct is not the size the protocol says. */
+_Static_assert(sizeof(ProtocolStartStopMessage)   == 1, "Start/Stop must be 1 byte");
+_Static_assert(sizeof(ProtocolPwmStateMessage)    == 4, "PWM State must be 4 bytes");
+_Static_assert(sizeof(ProtocolDutyCycleMessage)   == 1, "Duty Cycle must be 1 byte");
+_Static_assert(sizeof(ProtocolStatusOkMessage)    == 1, "Status OK must be 1 byte");
+_Static_assert(sizeof(ProtocolStatusErrorMessage) == 2, "Status Error must be 2 bytes");
 
 #endif /* PROTOCOL_H */
