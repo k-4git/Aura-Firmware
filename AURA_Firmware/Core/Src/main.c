@@ -120,6 +120,10 @@ int main(void)
   MX_TIM4_Init();
   MX_USART2_UART_Init();
   /* USER CODE BEGIN 2 */
+  /* SPI1_CS (PA4) is active-low: CubeMX starts it LOW (= chip selected).
+   * Deselect the SPI chip straight away. Better: set PA4 "GPIO output level"
+   * to High in CubeMX, then this line is not needed. */
+  HAL_GPIO_WritePin(SPI1_CS_GPIO_Port, SPI1_CS_Pin, GPIO_PIN_SET);
   Retarget_Init();
   printf("\r\nBoot OK, SYSCLK = %lu Hz\r\n", HAL_RCC_GetSysClockFreq());
   StatusLed_Init();
