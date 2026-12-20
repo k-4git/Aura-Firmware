@@ -26,6 +26,8 @@
 #include <stdio.h>
 #include <string.h>
 
+extern TIM_HandleTypeDef htim3;
+
 /* =============================================================================
  * 1. State
  * ========================================================================== */
@@ -87,6 +89,11 @@ static uint8_t run_pwm_state(const CanFrame *frame)
 {
     ProtocolPwmStateMessage message;
     memcpy(&message, frame->data, sizeof message);
+
+    /* Reset the 2.5 s TIM3 watchdog whenever a 0x200 command arrives */
+    __HAL_TIM_SET_COUNTER(&htim3, 0);
+    __HAL_TIM_CLEAR_FLAG(&htim3, TIM_FLAG_UPDATE);
+    HAL_TIM_Base_Start_IT(&htim3);
 
     uint32_t pins_on = ((uint32_t)message.pins_25_32 << 24)
                      | ((uint32_t)message.pins_17_24 << 16)

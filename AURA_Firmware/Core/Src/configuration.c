@@ -27,7 +27,7 @@ const Configuration config = {
 
     /* Duty Cycle (brightness) at power-up, until the PC sends 0x300.
      *   0x00 = 0%   0x40 = 25%   0x80 = 50%   0xC0 = 75%   0xFF = 100%            */
-    .power_up_duty_cycle = 0x80,
+    .power_up_duty_cycle = 0xFF,
 
     /* PWM frequency of both PCA9685 boards, in Hz. Allowed: 24 .. 1526.           */
     .pwm_frequency_hz = 1000,
@@ -46,12 +46,12 @@ const Configuration config = {
      *   If PWM pins are lit when they should be off, change this to true.
      * ====================================================================== */
     .pwm_board_1 = {                 /* on I2C1 (PB6 = SCL, PB7 = SDA): PWM pins 1 .. 16   */
-        .i2c_address   = 0x41,       /* A0 soldered */
-        .invert_output = false,
+        .i2c_address   = 0x42,       /* A0 soldered */
+        .invert_output = true,
     },
     .pwm_board_2 = {                 /* on I2C2 (PB10 = SCL, PB11 = SDA): PWM pins 17 .. 32 */
-        .i2c_address   = 0x42,       /* A1 soldered */
-        .invert_output = false,
+        .i2c_address   = 0x41,       /* A1 soldered */
+        .invert_output = true,
     },
 
     /* =========================================================================
