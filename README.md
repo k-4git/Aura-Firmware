@@ -1,6 +1,6 @@
 # AURA Thermal Weeder — MCU Firmware
 
-Firmware repository for the **AURA Thermal Weeder** CAN-Bus to I2C relay controller PCB (based on the **STM32F103C8T6** microcontroller). This firmware receives deterministic CAN-Bus commands from the host computer and drives 32 relay-control outputs across two off-board PCA9685 boards over I2C1 and I2C2.
+Firmware repository for the **AURA Thermal Weeder** CAN-Bus to I2C relay controller PCB (based on the **STM32F103C8T6** microcontroller). This firmware receives deterministic CAN-Bus commands from the host computer and drives 32 relay-control outputs across two off-board PCA9685 boards over I2C1 and I2C2. The PCB is programmed using the STLINK-V3MINI programmer/debugger.
 
 ---
 
