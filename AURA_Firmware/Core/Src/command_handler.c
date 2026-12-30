@@ -17,7 +17,11 @@
  *                             PWM State and Duty Cycle get Status Error + 06
  *
  * The CAN IDs come from config.can_id in configuration.c.
+ *
+ * This file was first generated using AI then reviewed & commented by the developer.
  * ========================================================================== */
+
+//Inlcude files
 #include "command_handler.h"
 #include "can_bus.h"
 #include "configuration.h"
@@ -26,6 +30,7 @@
 #include <stdio.h>
 #include <string.h>
 
+//TIM3 handle from main.c - used for the 2.5s timeout
 extern TIM_HandleTypeDef htim3;
 
 /* =============================================================================
@@ -57,12 +62,13 @@ static OperatingState operating_state;
  *            while turning everything off. The device is in the Stop State
  *            either way, so no other command can turn an output on.
  * -------------------------------------------------------------------------- */
-static uint8_t run_start_stop(const CanFrame *frame)
-{
+static uint8_t run_start_stop(const CanFrame *frame) {
+    //Copying the data from frame into message (struct)
     ProtocolStartStopMessage message;
     memcpy(&message, frame->data, sizeof message);
     uint8_t error_code = PROTOCOL_ERROR_NONE;
 
+    //Checking CAN ID and setting the state accordingly
     if (message.start == PROTOCOL_START_VALUE) {
         operating_state = START_STATE;
     } else if (message.start == PROTOCOL_STOP_VALUE) {
@@ -72,6 +78,7 @@ static uint8_t run_start_stop(const CanFrame *frame)
         return PROTOCOL_ERROR_BAD_FRAME;
     }
 
+    //Debug print
     if (config.print_debug_messages) {
         printf("  %s\r\n", (operating_state == START_STATE) ? "START STATE: normal operation"
                                                              : "STOP STATE: all PWM outputs off, only Start/Stop FF is accepted");
@@ -85,12 +92,11 @@ static uint8_t run_start_stop(const CanFrame *frame)
  *   (data[3] = PWM pins 1..8 ... data[0] = PWM pins 25..32).
  *   We put the bytes back together into that number and hand it on.
  * -------------------------------------------------------------------------- */
-static uint8_t run_pwm_state(const CanFrame *frame)
-{
+static uint8_t run_pwm_state(const CanFrame *frame) {
     ProtocolPwmStateMessage message;
     memcpy(&message, frame->data, sizeof message);
 
-    /* Reset the 2.5 s TIM3 watchdog whenever a 0x200 command arrives */
+    //Reset the 2.5 s TIM3 watchdog whenever a 0x200 command arrives
     __HAL_TIM_SET_COUNTER(&htim3, 0);
     __HAL_TIM_CLEAR_FLAG(&htim3, TIM_FLAG_UPDATE);
     HAL_TIM_Base_Start_IT(&htim3);
@@ -107,8 +113,7 @@ static uint8_t run_pwm_state(const CanFrame *frame)
  * run_duty_cycle - Duty Cycle (default ID 0x300).
  *   data[0] = 00 (0%) .. FF (100%), for every PWM pin that is on.
  * -------------------------------------------------------------------------- */
-static uint8_t run_duty_cycle(const CanFrame *frame)
-{
+static uint8_t run_duty_cycle(const CanFrame *frame) {
     ProtocolDutyCycleMessage message;
     memcpy(&message, frame->data, sizeof message);
 
@@ -140,8 +145,7 @@ static const Command duty_cycle_command = { "Duty Cycle", PROTOCOL_COMMAND_DUTY_
  * find_command - which command uses this CAN ID?
  *   Returns: the command, or NULL if the ID is not one of ours.
  * -------------------------------------------------------------------------- */
-static const Command *find_command(uint32_t can_id)
-{
+static const Command *find_command(uint32_t can_id) {
     if (can_id == config.can_id.start_stop) return &start_stop_command;
     if (can_id == config.can_id.pwm_state)  return &pwm_state_command;
     if (can_id == config.can_id.duty_cycle) return &duty_cycle_command;
@@ -157,8 +161,7 @@ static const Command *find_command(uint32_t can_id)
  *   error_code = PROTOCOL_ERROR_NONE -> Status OK    with data [command_code]
  *   anything else                    -> Status Error with data [command_code, error_code]
  * -------------------------------------------------------------------------- */
-static void send_reply(uint8_t command_code, uint8_t error_code)
-{
+static void send_reply(uint8_t command_code, uint8_t error_code) {
     if (error_code == PROTOCOL_ERROR_NONE) {
         ProtocolStatusOkMessage reply = { .command = command_code };
         CanBus_Send(config.can_id.status_ok, (const uint8_t *)&reply, sizeof reply);
@@ -167,6 +170,7 @@ static void send_reply(uint8_t command_code, uint8_t error_code)
         CanBus_Send(config.can_id.status_error, (const uint8_t *)&reply, sizeof reply);
     }
 
+    //Debug print
     if (config.print_debug_messages) {
         printf("  -> %s command=%02X error=%02X\r\n",
                (error_code == PROTOCOL_ERROR_NONE) ? "Status OK   " : "Status Error", command_code, error_code);
@@ -177,8 +181,7 @@ static void send_reply(uint8_t command_code, uint8_t error_code)
  * print_frame - print one received frame on COM4, e.g.
  *   RX id=0x200 dlc=4 data=00 00 00 04
  * -------------------------------------------------------------------------- */
-static void print_frame(const CanFrame *frame)
-{
+static void print_frame(const CanFrame *frame) {
     printf("RX id=0x%03lX dlc=%u data=", (unsigned long)frame->id, frame->dlc);
     for (uint8_t byte = 0; byte < frame->dlc; byte++) printf("%02X ", frame->data[byte]);
     printf("\r\n");
@@ -192,12 +195,15 @@ static void print_frame(const CanFrame *frame)
  *     3. Is the number of data bytes right? no -> Status Error, code 01
  *     4. Run the command                    -> Status OK, or Status Error with its code
  * -------------------------------------------------------------------------- */
-static void handle_frame(const CanFrame *frame)
-{
+static void handle_frame(const CanFrame *frame) {
+    //Print what was recieved if debug is enabled
     if (config.print_debug_messages) print_frame(frame);
-
+    
+    //Extracting CAN ID
     const Command *command = find_command(frame->id);
-    if (command == NULL) return;          /* not ours: other devices share the bus, so stay quiet */
+
+    //Not a CAN ID recognized by this firmware: other devices share the bus, so stay quiet
+    if (command == NULL) return;         
 
     if (operating_state == STOP_STATE && command != &start_stop_command) {
         send_reply(command->command_code, PROTOCOL_ERROR_STOP_STATE);
@@ -217,8 +223,7 @@ static void handle_frame(const CanFrame *frame)
  * 5. Public functions (described in command_handler.h)
  * ========================================================================== */
 
-void CommandHandler_Init(void)
-{
+void CommandHandler_Init(void) {
     operating_state = config.power_up_in_start_state ? START_STATE : STOP_STATE;
 
     if (config.print_debug_messages) {
@@ -227,8 +232,7 @@ void CommandHandler_Init(void)
     }
 }
 
-void CommandHandler_Poll(void)
-{
+void CommandHandler_Poll(void) {
     CanFrame frame;
     while (CanBus_ReadFrame(&frame)) {
         handle_frame(&frame);

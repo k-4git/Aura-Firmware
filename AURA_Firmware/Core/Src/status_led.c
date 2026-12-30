@@ -11,6 +11,8 @@
  * Events that arrive during a blink are not counted one by one: we only
  * remember "one more blink wanted". So busy traffic shows as steady blinking,
  * and a burst of frames can never build up a long queue of blinks.
+ *
+ * This file was first generated using AI then reviewed & commented by the developer.
  * ========================================================================== */
 #include "status_led.h"
 #include "configuration.h"
@@ -42,8 +44,7 @@ static StatusLedBlinker blinkers[STATUS_LED_COUNT] = {
  *   lit: 1 = light it, 0 = darken it.
  *   Handles config.status_leds_active_high (configuration.c), so the rest of the file never has to.
  * -------------------------------------------------------------------------- */
-static void set_led(const StatusLedBlinker *blinker, uint8_t lit)
-{
+static void set_led(const StatusLedBlinker *blinker, uint8_t lit) {
     uint8_t pin_high = config.status_leds_active_high ? lit : (uint8_t)!lit;
     HAL_GPIO_WritePin(blinker->gpio_port, blinker->gpio_pin, pin_high ? GPIO_PIN_SET : GPIO_PIN_RESET);
 }
@@ -51,8 +52,7 @@ static void set_led(const StatusLedBlinker *blinker, uint8_t lit)
 /* -----------------------------------------------------------------------------
  * start_blink - light the LED now and start timing the LIT phase.
  * -------------------------------------------------------------------------- */
-static void start_blink(StatusLedBlinker *blinker)
-{
+static void start_blink(StatusLedBlinker *blinker) {
     blinker->phase            = BLINK_LIT;
     blinker->phase_started_ms = HAL_GetTick();
     set_led(blinker, 1);
@@ -61,8 +61,7 @@ static void start_blink(StatusLedBlinker *blinker)
 /* -----------------------------------------------------------------------------
  * StatusLed_Init - see status_led.h
  * -------------------------------------------------------------------------- */
-void StatusLed_Init(void)
-{
+void StatusLed_Init(void) {
     for (uint8_t led = 0; led < STATUS_LED_COUNT; led++) {
         blinkers[led].phase                = BLINK_IDLE;
         blinkers[led].another_blink_wanted = 0;
@@ -73,8 +72,7 @@ void StatusLed_Init(void)
 /* -----------------------------------------------------------------------------
  * StatusLed_Blink - see status_led.h
  * -------------------------------------------------------------------------- */
-void StatusLed_Blink(StatusLedId which_led)
-{
+void StatusLed_Blink(StatusLedId which_led) {
     if (which_led >= STATUS_LED_COUNT) return;
     StatusLedBlinker *blinker = &blinkers[which_led];
 
@@ -87,10 +85,10 @@ void StatusLed_Blink(StatusLedId which_led)
  * "now_ms - phase_started_ms" still works when the 32-bit tick counter wraps
  * back to 0 after 49 days, because unsigned subtraction wraps too.
  * -------------------------------------------------------------------------- */
-void StatusLed_Poll(void)
-{
+void StatusLed_Poll(void) {
     uint32_t now_ms = HAL_GetTick();
 
+    //Looping through each LED (blinker), based on its phase the time passed is checked against the configured time. They are then turned off or on accordingly.
     for (uint8_t led = 0; led < STATUS_LED_COUNT; led++) {
         StatusLedBlinker *blinker = &blinkers[led];
         uint32_t time_in_phase_ms = now_ms - blinker->phase_started_ms;

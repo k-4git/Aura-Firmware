@@ -12,7 +12,11 @@
  *
  * The receive interrupt ONLY copies the frame into the queue. All slow work
  * (I2C, printf) happens later in the main loop.
+ *
+ * This file was first generated using AI then reviewed & commented by the developer.
  * ========================================================================== */
+
+//Include files
 #include "can_bus.h"
 #include "configuration.h"
 #include "status_led.h"
@@ -66,13 +70,12 @@ static CanErrorMonitor   error_monitor;
  * ========================================================================== */
 
 /* -----------------------------------------------------------------------------
- * CanBus_Init - see can_comm.h
+ * CanBus_Init - see can_bus.h
  * The filter is in "ID + mask" mode with mask = 0, which means "do not check
  * any ID bit", so every frame is accepted. command_handler.c ignores IDs it does not use.
  * If any step fails, Error_Handler() stops the program (a CubeMX setup problem).
  * -------------------------------------------------------------------------- */
-void CanBus_Init(void)
-{
+void CanBus_Init(void) {
     CAN_FilterTypeDef accept_all_filter = {0};
     accept_all_filter.FilterBank           = 0;
     accept_all_filter.FilterMode           = CAN_FILTERMODE_IDMASK;
@@ -100,8 +103,7 @@ void CanBus_Init(void)
  *   If the queue is full, the frame is dropped (better than blocking here).
  *   Keep this short: no printf, no I2C, no waiting.
  * -------------------------------------------------------------------------- */
-void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *can_handle)
-{
+void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *can_handle) {
     CAN_RxHeaderTypeDef rx_header;
     uint8_t             rx_data[8];
 
@@ -121,10 +123,9 @@ void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *can_handle)
 }
 
 /* -----------------------------------------------------------------------------
- * CanBus_ReadFrame - see can_comm.h
+ * CanBus_ReadFrame - see can_bus.h
  * -------------------------------------------------------------------------- */
-uint8_t CanBus_ReadFrame(CanFrame *frame_out)
-{
+uint8_t CanBus_ReadFrame(CanFrame *frame_out) {
     if (rx_queue.read_index == rx_queue.write_index) return 0;     /* queue empty */
 
     *frame_out = rx_queue.frames[rx_queue.read_index];
@@ -138,13 +139,12 @@ uint8_t CanBus_ReadFrame(CanFrame *frame_out)
  * ========================================================================== */
 
 /* -----------------------------------------------------------------------------
- * CanBus_Send - see can_comm.h
+ * CanBus_Send - see can_bus.h
  * Steps: build the header, wait (max 10 ms) for a free mailbox, hand the frame
  * to the hardware, then note which mailbox it went into so CanBus_Poll can
  * cancel it if nobody acknowledges it.
  * -------------------------------------------------------------------------- */
-HAL_StatusTypeDef CanBus_Send(uint32_t id, const uint8_t *data, uint8_t length)
-{
+HAL_StatusTypeDef CanBus_Send(uint32_t id, const uint8_t *data, uint8_t length) {
     CAN_TxHeaderTypeDef tx_header = {0};
     uint32_t            mailbox_used = 0;
     uint8_t             tx_data[8] = {0};
@@ -180,11 +180,10 @@ HAL_StatusTypeDef CanBus_Send(uint32_t id, const uint8_t *data, uint8_t length)
  * 5. Housekeeping
  * ========================================================================== */
 /* -----------------------------------------------------------------------------
- * last_error_code_text - plain-English meaning of the CAN "last error code".
- *   last_error_code: 0..7, from bits 4..6 of the CAN ESR register.
+ * last_error_code_text - checking what the last error was & returning a string description.
+ *   last_error_code: 0 to 7, from bits 4 to 6 of the CAN ESR register.
  * -------------------------------------------------------------------------- */
-static const char *last_error_code_text(uint32_t last_error_code)
-{
+static const char *last_error_code_text(uint32_t last_error_code) {
     switch (last_error_code) {
     case 1:  return "stuff error";
     case 2:  return "form error";
@@ -205,8 +204,7 @@ static const char *last_error_code_text(uint32_t last_error_code)
  *     BOFF bus-off flag           (bit 2)       - 1 = we were too faulty and left the bus
  *     LEC  last error code        (bits 4..6)   - what kind of error happened last
  * -------------------------------------------------------------------------- */
-static void print_errors_if_changed(uint32_t now_ms)
-{
+static void print_errors_if_changed(uint32_t now_ms) {
     if ((now_ms - error_monitor.last_check_ms) < ERROR_REPORT_PERIOD_MS) return;
     error_monitor.last_check_ms = now_ms;
 
@@ -231,8 +229,7 @@ static void print_errors_if_changed(uint32_t now_ms)
  *   Why: the CAN hardware automatically resends a frame until some node
  *   acknowledges it. With no listener that is forever, and the bus is jammed.
  * -------------------------------------------------------------------------- */
-static void cancel_unacknowledged_frames(uint32_t now_ms)
-{
+static void cancel_unacknowledged_frames(uint32_t now_ms) {
     for (uint8_t i = 0; i < TX_MAILBOX_COUNT; i++) {
         CanTxMailboxWatch *watch = &tx_mailbox_watch[i];
         if (!watch->waiting_for_ack) continue;
@@ -250,10 +247,9 @@ static void cancel_unacknowledged_frames(uint32_t now_ms)
 }
 
 /* -----------------------------------------------------------------------------
- * CanBus_Poll - see can_comm.h
+ * CanBus_Poll - see can_bus.h
  * -------------------------------------------------------------------------- */
-void CanBus_Poll(void)
-{
+void CanBus_Poll(void) {
     uint32_t now_ms = HAL_GetTick();
 
     cancel_unacknowledged_frames(now_ms);

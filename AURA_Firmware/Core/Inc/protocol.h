@@ -1,16 +1,18 @@
 /* =============================================================================
  * protocol.h  -  what the data bytes of each CAN message mean
  * =============================================================================
- * Matches the "Protocol" tab of the spreadsheet.
+ *
+ * This header file defines the data layout & bytes of each CAN message 
+ *
  * The CAN IDs themselves are settings: see config.can_id in configuration.c.
  *
  *   Part 1  command codes and error codes (sent back in the 0x400 / 0x404 replies)
  *   Part 2  one struct per CAN message, one named field per data byte
  *
- * Words used in the whole project:
- *   PWM pin 1..32   one output, numbered the way the PC sees it
- *   PWM board 1/2   the PCA9685 on I2C1 (pins 1..16) / on I2C2 (pins 17..32)
- *   channel 0..15   one output of ONE PCA9685 chip, numbered the way the chip sees it
+ * Key terms for this header file:
+ *   PWM output 1 to 32 one relay-control output, numbered the way the PC sees it
+ *   PWM board 1/2   the PCA9685 on I2C1 (outputs 1..16) / I2C2 (outputs 17..32)
+ *   channel 0 to 15   one output of ONE PCA9685 chip, numbered the way the chip sees it
  *   DLC             "data length code" = number of data bytes in a CAN frame (0..8)
  *   Start State     normal operation: every command is handled
  *   Stop State      every PWM output is OFF and only Start/Stop is handled

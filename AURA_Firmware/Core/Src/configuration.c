@@ -6,7 +6,7 @@
  *   2. build and flash
  *   3. read COM4 at start-up: any setting that cannot work is reported as
  *      "CONFIG ERROR: ..."
- *   4. update the "Settings" table on the Firmware tab of the spreadsheet
+ *   
  *
  * What each setting means, and its allowed values, is explained next to it
  * here, and in more detail in configuration.h.
@@ -15,6 +15,8 @@
 #include <stdio.h>
 
 const Configuration config = {
+    /* Immutable, centralized firmware settings. Runtime modules share this
+     * object so each setting has one authoritative value. */
 
     /* =========================================================================
      * 1. POWER-UP
@@ -25,7 +27,7 @@ const Configuration config = {
      *   true  = Start State: commands work straight away                          */
     .power_up_in_start_state = false,
 
-    /* Duty Cycle (brightness) at power-up, until the PC sends 0x300.
+    /* PWM duty cycle at power-up, until the PC sends 0x300.
      *   0x00 = 0%   0x40 = 25%   0x80 = 50%   0xC0 = 75%   0xFF = 100%            */
     .power_up_duty_cycle = 0xFF,
 
@@ -43,15 +45,15 @@ const Configuration config = {
      *   Boards on different I2C buses may have the same address.
      *
      * invert_output: false = pin goes HIGH when on, true = pin goes LOW when on.
-     *   If PWM pins are lit when they should be off, change this to true.
+     *   If the relay driver is active when it should be off, change this to true.
      * ====================================================================== */
     .pwm_board_1 = {                 /* on I2C1 (PB6 = SCL, PB7 = SDA): PWM pins 1 .. 16   */
-        .i2c_address   = 0x42,       /* A0 soldered */
-        .invert_output = true,
+        .i2c_address   = 0x42,       /* A2 soldered */
+        .invert_output = false,
     },
     .pwm_board_2 = {                 /* on I2C2 (PB10 = SCL, PB11 = SDA): PWM pins 17 .. 32 */
-        .i2c_address   = 0x41,       /* A1 soldered */
-        .invert_output = true,
+        .i2c_address   = 0x40,       /* nothing soldered */
+        .invert_output = false,
     },
 
     /* =========================================================================
@@ -100,8 +102,9 @@ const Configuration config = {
 /* -----------------------------------------------------------------------------
  * report_problem - print one CONFIG ERROR line and count it.
  * -------------------------------------------------------------------------- */
-static void report_problem(uint8_t *problem_count, const char *message)
-{
+static void report_problem(uint8_t *problem_count, const char *message) {
+    /* Use one reporting path for validation failures: print the explanation
+     * and increment the total returned to the caller. */
     printf("CONFIG ERROR: %s\r\n", message);
     (*problem_count)++;
 }
@@ -109,8 +112,9 @@ static void report_problem(uint8_t *problem_count, const char *message)
 /* -----------------------------------------------------------------------------
  * check_board - check the settings of one PWM board.
  * -------------------------------------------------------------------------- */
-static void check_board(uint8_t *problem_count, const PwmBoardSettings *board, const char *board_name)
-{
+static void check_board(uint8_t *problem_count, const PwmBoardSettings *board, const char *board_name) {
+    /* Check each board's 7-bit PCA9685 address independently. The general
+     * range is valid, except 0x70 is reserved for the all-call address. */
     if (board->i2c_address < 0x40u || board->i2c_address > 0x7Fu) {
         printf("CONFIG ERROR: %s i2c_address 0x%02X is outside 0x40..0x7F\r\n", board_name, board->i2c_address);
         (*problem_count)++;
@@ -124,8 +128,9 @@ static void check_board(uint8_t *problem_count, const PwmBoardSettings *board, c
 /* -----------------------------------------------------------------------------
  * Configuration_Check - see configuration.h
  * -------------------------------------------------------------------------- */
-uint8_t Configuration_Check(void)
-{
+uint8_t Configuration_Check(void) {
+    /* Validate configured hardware limits and CAN identifiers before startup.
+     * Every issue is counted and printed; zero means all checked values passed. */
     uint8_t problem_count = 0;
 
     if (config.pwm_frequency_hz < 24u || config.pwm_frequency_hz > 1526u) {

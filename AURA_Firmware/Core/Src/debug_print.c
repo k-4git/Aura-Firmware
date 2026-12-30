@@ -18,8 +18,7 @@ extern UART_HandleTypeDef huart1;    /* created by CubeMX in main.c */
  *   Returns:         how many characters were sent (all of them).
  *   Waits until the UART has sent every character.
  * -------------------------------------------------------------------------- */
-int _write(int file_descriptor, char *text, int length)
-{
+int _write(int file_descriptor, char *text, int length) {
     (void)file_descriptor;
     HAL_UART_Transmit(&huart1, (uint8_t *)text, (uint16_t)length, HAL_MAX_DELAY);
     return length;
@@ -28,7 +27,6 @@ int _write(int file_descriptor, char *text, int length)
 /* -----------------------------------------------------------------------------
  * DebugPrint_Init - see debug_print.h
  * -------------------------------------------------------------------------- */
-void DebugPrint_Init(void)
-{
+void DebugPrint_Init(void) {
     setvbuf(stdout, NULL, _IONBF, 0);   /* no buffering: text appears immediately */
 }

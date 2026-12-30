@@ -31,19 +31,19 @@ typedef struct {
 } Pca9685Device;
 
 /*
- * Pca9685_Init - set one chip up so it is ready to use.
- *   What it does: puts the chip to sleep, sets the PWM frequency, sets the
+ * Pca9685_Init - set one board up so it is ready to use.
+ *   What it does: puts the board to sleep, sets the PWM frequency, sets the
  *                 output mode, wakes it up, then turns all 16 channels off.
- *   device:       the chip to set up.
+ *   device:       the board to set up.
  *   Returns:      HAL_OK if every I2C write was acknowledged, otherwise the HAL
- *                 error (usually: the chip is not wired, not powered, or at a
+ *                 error (usually: the board is not wired, not powered, or at a
  *                 different address).
  */
 HAL_StatusTypeDef Pca9685_Init(const Pca9685Device *device);
 
 /*
  * Pca9685_SetChannel - change the duty of ONE channel.
- *   device:       the chip.
+ *   device:       the board.
  *   channel:      0..15.
  *   duty_12bit:   0 (off) .. 4095 (fully on).
  *   Returns:      HAL_OK, or HAL_ERROR if channel is out of range, or the I2C error.
@@ -52,7 +52,7 @@ HAL_StatusTypeDef Pca9685_SetChannel(const Pca9685Device *device, uint8_t channe
 
 /*
  * Pca9685_WriteAll - change the duty of all 16 channels in one I2C transfer.
- *   device:       the chip.
+ *   device:       the board.
  *   duty_12bit:   array of 16 values, index = channel number, each 0..4095.
  *   Returns:      HAL_OK, or the I2C error.
  *   Why one transfer: all 16 outputs change at the same moment, and it is

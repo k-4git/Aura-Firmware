@@ -11,7 +11,6 @@
  *   1. add a field (with a comment) to the Configuration struct below
  *   2. give it a value in configuration.c
  *   3. if it can be wrong, add a check in Configuration_Check() in configuration.c
- *   4. add a row to the "Settings" table on the Firmware tab of the spreadsheet
  * ========================================================================== */
 #ifndef CONFIGURATION_H
 #define CONFIGURATION_H
@@ -21,11 +20,12 @@
 
 /* Firmware name and version, printed on COM4 at boot.
  * v0.x = still being tested on the bench. v1.0 = everything confirmed working.
- * Change the version here (and on the Firmware tab of the spreadsheet) for every release. */
+ * Change the version here for every release. */
 #define FIRMWARE_NAME     "Aura Firmware"
-#define FIRMWARE_VERSION  "v0.6"
+#define FIRMWARE_VERSION  "v1.0"
 
-/* PwmBoardSettings: the settings of one PCA9685 PWM board. */
+/* PwmBoardSettings: address and output polarity for one PCA9685 board that
+ * generates the PWM signals used by the external relay drivers. */
 typedef struct {
     uint8_t i2c_address;      /* 7-bit I2C address set by the solder jumpers on the board.
                                  Allowed: 0x40 .. 0x7F, but NOT 0x70 (reserved "all-call").
@@ -33,7 +33,7 @@ typedef struct {
                                                 + A3*0x08 + A4*0x10 + A5*0x20         */
     bool    invert_output;    /* false = the PCA9685 pin goes HIGH when the output is on.
                                  true  = the pin goes LOW when the output is on
-                                         (use this if the LED is wired from +V into the pin). */
+                                         (use this when the relay driver is active-low). */
 } PwmBoardSettings;
 
 /* CanIdSettings: the CAN ID of every message. Standard 11-bit IDs: 0x000 .. 0x7FF.
@@ -41,17 +41,17 @@ typedef struct {
 typedef struct {
     uint16_t start_stop;      /* PC -> STM32: go to the Start State or the Stop State */
     uint16_t pwm_state;       /* PC -> STM32: which of the 32 PWM pins are on          */
-    uint16_t duty_cycle;      /* PC -> STM32: brightness of the pins that are on       */
+    uint16_t duty_cycle;      /* PC -> STM32: duty cycle of the pins that are on       */
     uint16_t status_ok;       /* STM32 -> PC: the last command worked                  */
     uint16_t status_error;    /* STM32 -> PC: the last command failed, and why         */
 } CanIdSettings;
 
-/* Configuration: every setting of the firmware, in one place. */
+/* Configuration: every setting of the firmware, placed into a struct data type. */
 typedef struct {
     /* ---- 1. Power-up ---- */
     bool     power_up_in_start_state;  /* false = start in the Stop State (PC must send 0x100 FF first)
                                           true  = start in the Start State (commands work at once)    */
-    uint8_t  power_up_duty_cycle;      /* Duty Cycle at power-up: 0x00 = 0%, 0x80 = about 50%, 0xFF = 100% */
+    uint8_t  power_up_duty_cycle;      /* PWM duty at power-up: 0x00 = 0%, 0x80 = about 50%, 0xFF = 100% */
     uint16_t pwm_frequency_hz;         /* PWM frequency of both PCA9685 boards. Allowed: 24 .. 1526 Hz */
 
     /* ---- 2. PWM boards ---- */

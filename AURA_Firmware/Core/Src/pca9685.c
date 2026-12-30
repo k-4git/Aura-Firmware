@@ -1,14 +1,21 @@
 /* =============================================================================
  * pca9685.c  -  driver for one PCA9685 16-channel PWM chip (see pca9685.h)
  * =============================================================================
- * How the chip makes PWM: it has a counter that counts 0..4095 over and over,
+ * How the PCA board makes PWM: it has a counter that counts 0 to 4095 over and over,
  * once per PWM period. Each channel has an "ON" count and an "OFF" count.
  * The output turns on when the counter reaches ON and off when it reaches OFF.
- * We always use ON = 0, so OFF = the duty (0..4095).
+ * We always use ON = 0, so OFF = the duty (0 to 4095), how long it stays off.
  *
- * Each channel's ON and OFF counts live in 4 registers:
+ * Each channel's ON and OFF counts live in 4 registers. The PCA9685 datasheet
+ * calls these LEDn registers even when, as in this firmware, the PWM channels
+ * are used to control relay drivers:
  *   LEDn_ON_L, LEDn_ON_H, LEDn_OFF_L, LEDn_OFF_H   at address 0x06 + 4*n
  * Bit 4 of ON_H means "always on" and bit 4 of OFF_H means "always off".
+ *
+ * Turning the relays on or off just means toggling bit 4 of the respective registers. This firmware sends all 4 bytes but alternately 
+ * 2 bytes could be sent to set the 2 registers containing those bits. They should not both be set to 1 at the same time.
+ *
+ * This file was first generated using AI then reviewed & commented by the developer.
  * ========================================================================== */
 #include "pca9685.h"
 
@@ -43,20 +50,18 @@ typedef struct {
 } Pca9685ChannelRegs;
 
 /* -----------------------------------------------------------------------------
- * hal_address - turn the 7-bit chip address into the 8-bit form the HAL wants.
+ * hal_address - turn the 7-bit PCA9685 address into the 8-bit form the HAL wants.
  *   The HAL expects the address already shifted left by one (0x41 -> 0x82).
  * -------------------------------------------------------------------------- */
-static uint16_t hal_address(const Pca9685Device *device)
-{
+static uint16_t hal_address(const Pca9685Device *device) {
     return (uint16_t)(device->i2c_address << 1);
 }
 
 /* -----------------------------------------------------------------------------
- * write_register - write one byte to one register of the chip.
- *   Returns: HAL_OK, or the I2C error (no ACK = chip missing or wrong address).
+ * write_register - write one byte to one register of the PCA9685 board.
+ *   Returns: HAL_OK, or the I2C error (no ACK = board missing or wrong address).
  * -------------------------------------------------------------------------- */
-static HAL_StatusTypeDef write_register(const Pca9685Device *device, uint8_t register_address, uint8_t value)
-{
+static HAL_StatusTypeDef write_register(const Pca9685Device *device, uint8_t register_address, uint8_t value) {
     return HAL_I2C_Mem_Write(device->i2c_bus, hal_address(device), register_address,
                              I2C_MEMADD_SIZE_8BIT, &value, 1, I2C_TIMEOUT_MS);
 }
@@ -68,8 +73,7 @@ static HAL_StatusTypeDef write_register(const Pca9685Device *device, uint8_t reg
  *   0 and 4095 use the "always off" / "always on" flags, so the output is a
  *   clean steady level with no tiny pulse.
  * -------------------------------------------------------------------------- */
-static Pca9685ChannelRegs duty_to_channel_registers(uint16_t duty_12bit)
-{
+static Pca9685ChannelRegs duty_to_channel_registers(uint16_t duty_12bit) {
     Pca9685ChannelRegs regs = {0, 0, 0, 0};
 
     if (duty_12bit == 0u) {                          /* always off */
@@ -86,11 +90,10 @@ static Pca9685ChannelRegs duty_to_channel_registers(uint16_t duty_12bit)
 /* -----------------------------------------------------------------------------
  * prescale_for_frequency - work out the PRE_SCALE register value.
  *   Datasheet formula: prescale = round(25 MHz / (4096 * frequency)) - 1
- *   The chip only accepts 3..255, so the result is clamped to that range.
+ *   The PCA9685 only accepts 3 to 255, so the result is clamped to that range.
  *   Example: 1000 Hz -> round(6.10) - 1 = 5.
  * -------------------------------------------------------------------------- */
-static uint8_t prescale_for_frequency(uint16_t pwm_frequency_hz)
-{
+static uint8_t prescale_for_frequency(uint16_t pwm_frequency_hz) {
     uint32_t counts_per_second = 4096u * (uint32_t)pwm_frequency_hz;
     uint32_t prescale = (INTERNAL_OSC_HZ + counts_per_second / 2u) / counts_per_second;   /* rounded */
 
@@ -109,8 +112,7 @@ static uint8_t prescale_for_frequency(uint16_t pwm_frequency_hz)
  *   4. wake up with auto-increment on, wait 1 ms for the oscillator
  *   5. turn all 16 channels off
  * -------------------------------------------------------------------------- */
-HAL_StatusTypeDef Pca9685_Init(const Pca9685Device *device)
-{
+HAL_StatusTypeDef Pca9685_Init(const Pca9685Device *device) {
     HAL_StatusTypeDef i2c_result;
 
     i2c_result = write_register(device, REG_MODE1, MODE1_SLEEP);
@@ -136,8 +138,7 @@ HAL_StatusTypeDef Pca9685_Init(const Pca9685Device *device)
  * Pca9685_SetChannel - see pca9685.h
  * Writes the 4 registers of one channel in one I2C transfer.
  * -------------------------------------------------------------------------- */
-HAL_StatusTypeDef Pca9685_SetChannel(const Pca9685Device *device, uint8_t channel, uint16_t duty_12bit)
-{
+HAL_StatusTypeDef Pca9685_SetChannel(const Pca9685Device *device, uint8_t channel, uint16_t duty_12bit) {
     if (channel >= PCA9685_NUM_CHANNELS) return HAL_ERROR;
 
     Pca9685ChannelRegs regs = duty_to_channel_registers(duty_12bit);
@@ -149,12 +150,11 @@ HAL_StatusTypeDef Pca9685_SetChannel(const Pca9685Device *device, uint8_t channe
 
 /* -----------------------------------------------------------------------------
  * Pca9685_WriteAll - see pca9685.h
- * Builds all 16 x 4 = 64 register bytes, then writes them in one transfer
- * starting at channel 0. Auto-increment (set in Pca9685_Init) makes the chip
+ * Builds all 16 x 4 = 64 register bytes into "all_regs", then writes them in one transfer
+ * starting at channel 0. Auto-increment (set in Pca9685_Init) makes the PCA9685
  * step through the registers by itself.
  * -------------------------------------------------------------------------- */
-HAL_StatusTypeDef Pca9685_WriteAll(const Pca9685Device *device, const uint16_t duty_12bit[PCA9685_NUM_CHANNELS])
-{
+HAL_StatusTypeDef Pca9685_WriteAll(const Pca9685Device *device, const uint16_t duty_12bit[PCA9685_NUM_CHANNELS]) {
     Pca9685ChannelRegs all_regs[PCA9685_NUM_CHANNELS];
 
     for (uint8_t channel = 0; channel < PCA9685_NUM_CHANNELS; channel++) {
